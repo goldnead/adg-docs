@@ -12,6 +12,167 @@ Release notes for `goldnead/statamic-funnels`, as published with the package.
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## 1.25.1 — 2026-10-18
+
+### Changed: requires `goldnead/statamic-flow-canvas` ^1.6.1
+
+The shared canvas components (flow-canvas 1.6.1) now carry their own plain CSS instead of Tailwind utilities that only worked when a neighbouring addon happened to define them. The control bar divider, node actions, section headers and the adder icon are drawn the same on an installation that has this addon alone. The Control Panel bundle is rebuilt against it. No migration, no config.
+
+## 1.25.0 — 2026-10-18
+
+### Added: the map (Landkarte)
+
+A second view per funnel, next to the editor. The editor draws the path one visitor walks in a session; the map draws what a funnel is made of across days and addons.
+
+- **Phases are data, not graph.** New tables `funnel_stages` (name, position) and `funnel_stage_refs` (`type`, `ref_id`, position). Add, rename, reorder and remove phases; move cards between phases and within one; one save button.
+- **A card is a reference.** It stores a type and an id only. Label, Control Panel link, on/off, and one number are asked of the owning addon every time, through the new `ProvidesMapObjects` contract from statamic-brand-context 1.17. The number always says what is counted and over which period (one period picker for the whole map: 7, 30 or 90 days). An addon without a number gives a card without one.
+- **Broken and missing states.** "Reference broken" when the owner no longer knows the object, "Not available" when no addon provides that type or it failed. Neither costs the rest of the map.
+- **The graph appears by itself.** Every step of the funnel shows in a "Visitor path" strip in walking order, with the object it points at (lead magnet, offer, page) and its visits.
+- **Providers in this addon:** `funnel` (visits), `funnel_step` (visits) and `entry` (a Statamic page, no number). lead-magnets, automations, courses, offers and products register their own.
+- Entry points: a "Map" button in the editor and a "Map" row action in the listing.
+
+### Upgrading
+
+- Run `php artisan migrate` (two new tables). Requires statamic-brand-context `^1.17`.
+
+## 1.24.0 — 2026-10-17
+
+### Changed
+
+- Settings: the addon now declares `settingsNavParent()` (`[section, name]` of its own Control Panel navigation entry). With statamic-brand-context 1.16 or newer its settings show as the sub-item "Einstellungen" under that entry; addons without a navigation of their own share one "Addon-Suite" page under Settings. Older brand-context versions ignore the method and keep the previous layout.
+
+### Upgrading
+
+- No migration, no new config key.
+
+## 1.23.1 — 2026-10-11
+
+### Fixed
+
+- A missing waiver for a digital bump now shows the sentence from the language file
+  (`bump_waiver_required`) instead of the generic "bump waiver field is required" message.
+
+## 1.23.0 — 2026-10-11
+
+### Upgrading
+
+- No migration, no new permission.
+- **A bump that is ticked and digital now needs its own waiver box.** Orders that post a bump
+  without `bump_waiver[]` are refused. A page that renders its own form must show the box (see
+  `step.antlers.html`); the built-in step template already does.
+
+### Added
+
+- **A second, empty required box for digital bumps** (§ 356 Abs. 6 BGB). When a bump is ticked and
+  its product is digital, the checkout shows its own waiver sentence for exactly that product and
+  refuses the order without it. `confirmed` keeps covering the order itself. "Digital" is read from
+  the catalogue entry (`digital`); when it is not known the box is shown for every bump. The proof
+  (time, wording, bump offer, products) is stored on the payment as `meta.bump_waivers`. Pages that
+  render their own form need `waiver` and `waiver_text` from `offer:bumps` and a `bump_waiver[]`
+  box per digital bump (see `step.antlers.html`).
+
+### Changed
+
+- References to the consent for digital content now cite § 356 Abs. 6 BGB (not Abs. 5, which is for
+  services).
+
+## 1.22.0 — 2026-10-10
+
+### The lead magnet step
+
+A new step type **Lead magnet** delivers a free resource through `goldnead/statamic-lead-magnets` and
+carries on afterwards. It exists only when that addon is installed (a `suggest`, not a `require`).
+
+- With double opt-in the step waits ("check your inbox") and the confirmation link leads back into the
+  funnel, to the next step. The return link is signed, names the visit, and works in another browser;
+  the step asks lead-magnets whether the grant stands before moving anyone on. Without double opt-in the
+  visitor goes straight on.
+- The newsletter tick box of the form step is passed on only when it was ticked.
+- Two new step events, `lead_magnet_requested` and `lead_magnet_confirmed`. The step card, `StepStats`
+  (`requested`, `confirmed`, on this step type only) and the Insights step-events breakdown count them
+  apart.
+- New signed route `statamic-funnels.lead-magnet.resume` (`/f/{funnel}/_resume/{step}/{visit}`).
+- New config `integrations.lead_magnets` (default on). Needs a lead-magnets release with the return URL.
+- The return link expires (confirmation window plus one hour) and binds a browser once.
+- "Confirmed" is claimed with a unique index (`funnel_step_events.once_key`, **new migration, run
+  `php artisan migrate`**), so a mail scanner and the click together record and advance once.
+- **Saving no longer deletes steps the site cannot draw.** A step of a type that is not registered (an
+  addon removed or downgraded) used to disappear with its paths when the funnel was saved in the Control
+  Panel. It now stays untouched, and the editor lists it. Applies to every step type.
+- Rebuilt `dist/` (editor stats on the card, the notice).
+- CI: a job installs the real lead-magnets and runs the contract tests, failing on skips.
+
+## 1.21.0 — 2026-10-09
+
+### Fixed
+
+- **The checkout showed the offer price where the first payment books something else.** A subscription
+  with a paid first month showed "total today 65 EUR" while the provider took 45 EUR, and a 10 EUR coupon
+  on a 37 EUR offer showed 37 EUR while 27 EUR was booked (staging test purchase, 09.10.2026; § 312j BGB wants
+  the amount above the button to be the one charged). The offer array now carries `first_payment_cent`,
+  `first_payment`, `first_payment_local`, `first_payment_differs` and `first_payment_table`, worked out by
+  `Basket::firstPaymentCent()` (statamic-offers 1.15), the same calculation the order uses: paid trial,
+  prefilled coupon, setup fee and ticked bumps. The table holds the amount for every pricing option and every
+  set of bumps, so `funnels.js` looks the current choice up and does no sums. Each pricing option has
+  `first_payment_local`.
+- The default checkout shows "Due today" and, for a trial, what follows and from when ("Then 65.00 EUR monthly,
+  first charge on 08.11.2026"). A trial plan carries `starts_on_local`. Without a trial or coupon the line
+  stays hidden and the page is unchanged.
+
+### Upgrading
+
+- Requires `goldnead/statamic-offers` ^1.15. No migration. A custom checkout template should print
+  `offer:first_payment_local` instead of the offer price as "total today".
+- A code typed into the coupon field (not prefilled from a link) still comes off at payment; the page cannot
+  know it before the order is placed.
+
+## 1.20.0 — 2026-10-07
+
+### Upgrading
+
+- No migration, no new permission.
+- **A funnel with a checkout can only go live when a form step sits before it.** The form step is
+  what asks for the email address; without it a payment went through with no buyer, no access grant
+  and an invoice with no recipient. Saving as a draft is still possible. A funnel that is already
+  live without such a step keeps running, but its checkout now refuses the payment (see Fixed), so
+  add a form step before the checkout.
+- New strings `checkout_needs_form` and `buyer_email_missing` in `messages.php` (de, en).
+
+### Fixed
+
+- The control panel refuses to publish a funnel whose checkout (offer step) has no enabled form step
+  on any path leading to it. Nothing is saved, and the editor shows the reason.
+- The checkout refuses to start a payment when the visit has no email address, before any payment is
+  created, and tells the visitor that nothing was charged. Declining an offer needs no address.
+- CI: the "Built assets are current" check was red on `main`. CI resolves the newest
+  `statamic-flow-canvas` (1.6.0), the committed `dist/` had been built against 1.5.0. Rebuilt.
+
+## 1.19.0 — 2026-10-07
+
+### Upgrading
+
+- No migration, no new permission.
+- **The order button no longer shows the offer's `button_label`.** If your offers carry wording such
+  as "Book package" or "Add to my order", the checkout and upsell buttons now read "Zahlungspflichtig
+  bestellen" (en: "Order with obligation to pay"). If you copied `step.antlers.html` into your
+  project, make the same change there: the button that pays must say so (§ 312j Abs. 3 BGB).
+- Override `order_button` / `order_button_subscription` in your project's language files only with
+  wording that is equally unambiguous.
+
+### Fixed
+
+- The checkout button and the upsell/downsell accept button printed the offer's free-text
+  `button_label`, which in practice is advertising copy. They now always print the translated,
+  legally clear wording. The English default changed from "Order with payment obligation" to
+  "Order with obligation to pay".
+
+### Added
+
+- `order_button_subscription` ("Zahlungspflichtig abonnieren" / "Subscribe with obligation to pay"),
+  used when every way to pay is an open-ended subscription. A mix of one-off and recurring options
+  keeps the general wording, because the radio changes without a reload and the button does not.
+- `offer:order_kind` (`order` or `subscription`) in the step context.
+
 ## 1.18.0 — 2026-09-24
 
 ### Upgrading

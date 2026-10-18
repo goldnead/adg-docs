@@ -12,7 +12,150 @@ Release notes for `goldnead/statamic-marketing`, as published with the package.
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
-## Unreleased
+## 2.33.1 - 2026-10-18
+
+### Changed: shortening a sequence cancels stranded runs through automations' public method
+
+When the installed `goldnead/statamic-automations` is 2.28.0 or newer, `SequenceSync` closes the runs that a
+shortened sequence strands by calling `Automations::cancelRunsOnMissingNodes()` instead of writing into
+`automation_scheduled_jobs` and `automation_runs` itself. Older automations releases keep the direct writes as a
+fallback. Same behaviour, a cleaner seam. No migration, no config.
+
+## 2.33.0 - 2026-10-18
+
+### Added: a thank-you text for tag links
+
+- A `marketing.tag_links` definition can carry `thanks` (plain text) instead of `redirect`. After the POST the reader sees the existing confirmation layout with the text instead of being sent on. `redirect` stays the default; with both, `thanks` wins. A definition needs one of the two. The text is escaped.
+
+### Upgrading
+
+- No migration. New translation key `tag_link_thanks_title` (en, de).
+
+## 2.32.0 - 2026-10-18
+
+### Added: the `marketing.message_clicked` automation node
+
+- New node `marketing.message_clicked` (class `Goldnead\Marketing\Integrations\Automations\Actions\MessageClickedAction`, group Marketing), registered as a built-in next to `marketing.send_email`. It asks whether a tracked link in one delivery was followed, so a flow can wait (`delay`), check, and split (`branch` on `clicked`): "two days after the offer, ask those who clicked, send the next lesson to the rest".
+- Input `message_uuid` (token, usually `&#123;&#123; nodes.send_1.message_uuid }}` from a `marketing.send_email` node), optional `url_contains` (only clicks on links containing this text count, e.g. `utm_content=offer`) and optional `ignore_within_seconds` (clicks that soon after the mail left are not counted, a filter for mail scanners that follow every link on delivery; 0 by default).
+- Output `clicked` (bool), `clicks` (int), `clicked_at` and `url` of the first counted click.
+- An unknown or missing message fails the node; it never answers "no click" because the lookup broke. Test runs pass without a message.
+- The node does not wait and writes nothing. Needs goldnead/statamic-automations like the other nodes.
+
+### Upgrading
+
+- No migration, no config.
+
+## 2.31.0 - 2026-10-18
+
+### Added: the newsletter day gate as an automation node
+
+- New node `newsletter_day_gate` (class `Goldnead\Marketing\Integrations\Automations\Actions\NewsletterDayGateAction`, group Marketing), registered as a built-in next to `marketing.send_email`. Put it in front of a drip mail: when a campaign is scheduled for, or already went out on, the current calendar day, the run waits and asks again at the same time the next day. Test runs never wait.
+- The handle is the one sites already used for their own copy of this node, so stored graphs keep running unchanged.
+- The day is drawn in `marketing.day_gate.timezone` (default `Europe/Berlin`, env `MARKETING_DAY_GATE_TIMEZONE`), not in `app.timezone`. An unknown zone falls back to Berlin.
+- Needs goldnead/statamic-automations like the other nodes; without it nothing is registered and nothing else changes.
+
+### Added: variables for `marketing.send_email` in template mode
+
+- New optional field `variables` (key_value, tokenable). Each pair becomes an Antlers variable in the template and in the subject: `freebie_title` with the value `&#123;&#123; nodes.lookup.product_title }}` prints as `&#123;&#123; freebie_title }}`. The values resolve against the run like the subject does.
+- A pair never replaces a built-in variable (`email`, `first_name`, `unsubscribe_url`, `sequence_unsubscribe_url`, `subject`, `list` and so on). Names that Antlers cannot print and values that are not text are skipped.
+- Values are plain text. In the HTML body they are escaped, so a `<script>` in a product title arrives as text; in the subject and the plain-text part they are used as they are.
+- `SingleSend::sendTemplate()` takes the same pairs as a new last argument `$variables`.
+
+### Added: signed tag links
+
+- New config `marketing.tag_links`: a key maps to `tags`, `redirect` (a path, which gets the application URL, or an https URL) and optionally `list`.
+- New Antlers tag `&#123;&#123; marketing_tag_link:key }}` prints the signed URL for the subscription the mail is sent to, or `#` for an unknown key and in the Control Panel preview. The URL carries the subscription uuid, never an address. Keys may contain hyphens.
+- Two public routes under the marketing prefix, `marketing.tag-link.show` (GET) and `marketing.tag-link.apply` (POST) on `{prefix}/tag/{key}?s={uuid}`. The GET shows a page (view `marketing::tag-link`) and sets nothing, so mail scanners that open every link tag nobody. The page sends the POST itself and has a "Continue" button for readers without JavaScript. The POST sets the tags and redirects to the configured target only.
+- Tags go to the LeadHub contact (created if there is none, source `marketing-tag-link`). Setting a tag twice changes nothing.
+- Both routes use the signature check of the click counter, so a parameter a mail platform adds in transit does not break the link. The click counter may wrap the link like any other.
+- The tag is added to Statamic's allowlist for Antlers in user content (`statamic.antlers.allowedContentTags`), because without it the tag prints nothing inside a campaign or an email template.
+
+### Upgrading
+
+- No migration. New config keys `day_gate.timezone` and `tag_links`; publish the config again only if you want to see them in your copy.
+- A site that registered its own `newsletter_day_gate` can delete that class and its registration. If both stay, the one registered last answers to the handle.
+- Sites that override `marketing::layout` get the tag-link page in their look. The page uses the classes `.btn` and `.muted`.
+
+## 2.30.1 — 2026-10-18
+
+### Fixed: campaign mails from a template file are not framed twice
+
+- The template-file fallback handed to `statamic-email-templates` now says `branded => false`. A template file is a complete layout with its own header and footer; with a branded layout configured it was framed a second time and, on a phone, the mail came out wider than the screen. Needs statamic-email-templates 2.9.1 or newer to take effect; with older versions the key is ignored and nothing changes.
+
+### Upgrading
+
+- No migration, no new config key.
+
+## 2.30.0 — 2026-10-17
+
+### Changed
+
+- Settings: the addon now declares `settingsNavParent()` (`[section, name]` of its own Control Panel navigation entry). With statamic-brand-context 1.16 or newer its settings show as the sub-item "Einstellungen" under that entry; addons without a navigation of their own share one "Addon-Suite" page under Settings. Older brand-context versions ignore the method and keep the previous layout.
+
+### Upgrading
+
+- No migration, no new config key.
+
+## 2.29.0 — 2026-10-17
+
+### Added: Lettermint als Quelle für Bounces, Beschwerden und Abmeldungen
+
+- Neue Route `POST {prefix}/webhooks/lettermint` (Standard `!/marketing/webhooks/lettermint`). Sie prüft die
+  HMAC-SHA256-Signatur (`X-Lettermint-Signature`, `t=…,v1=…`, `X-Lettermint-Delivery` muss `t` entsprechen,
+  300 Sekunden Toleranz) und reicht das Ereignis an den bestehenden `EspEventProcessor` weiter. Ungültige
+  Signatur: 401, ohne Seiteneffekt. Ohne Secret bleibt die Route zu (404).
+- Abgebildet werden `message.hard_bounced` (Kontakt gesperrt), `message.soft_bounced` (nur Protokoll, keine
+  Sperre), `message.spam_complaint`, `message.unsubscribed` und `suppression.added` für Adressen mit Grund
+  `hard_bounce`, `spam_complaint` oder `unsubscribe`. Alles andere wird quittiert und ignoriert.
+- Wiederholte Zustellungen derselben Ereignis-ID werden nur einmal verarbeitet.
+- Neuer Schlüssel `marketing.lettermint.webhook_secret` aus `MARKETING_LETTERMINT_WEBHOOK_SECRET`
+  (das `whsec_…` aus dem Lettermint-Dashboard, mit Präfix).
+
+## 2.28.0 — 2026-10-17
+
+### Added: Kopfzeilen aus der Umgebung
+
+- `delivery.mail_headers` lässt sich jetzt aus `MARKETING_MAIL_HEADERS` füllen (`Name: Wert;Name2: Wert2`).
+  Die Zeilen hängen an jeder Mail des Addons (Kampagne, Testversand, Sequenz, Double-Opt-in), an keiner
+  fremden. Leer bleibt alles wie bisher.
+
+## 2.27.0 — 2026-10-16
+
+### Added: Ein-Klick-Bewertung einer Ausgabe
+
+- **Drei Variablen für den Mailfuß:** `&#123;&#123; rating_good_url }}`, `&#123;&#123; rating_ok_url }}`,
+  `&#123;&#123; rating_bad_url }}` (Gut, In Ordnung, Schlecht). Signierte Links auf `!/marketing/feedback/{zustellung}/{stufe}`,
+  im Versand je Zustellung, im Testversand eine Vorschau ohne Speichern, sonst `#`. Sie laufen nicht durch den
+  Klick-Zähler, sondern zählen selbst.
+- **Der Klick zählt sofort.** Eine Stimme je Zustellung (Tabelle `marketing_ratings`), die letzte Wahl gilt.
+  Die Danke-Seite (`marketing::rating`, im Layout der Site überschreibbar wie alle öffentlichen Seiten)
+  bietet ein freiwilliges Feld „Magst du sagen, warum?“; der Satz hängt an derselben Stimme und überlebt eine
+  spätere Änderung der Wahl. Bekannte Link-Scanner (`MachineOpen`) sehen die Seite, schreiben aber keine Stimme.
+- **Auswertung im CP:** neuer Reiter „Bewertungen“ im Kampagnenbericht mit Zahl je Stufe, Liste samt
+  Begründungen und CSV-Export.
+- Migration `2026_10_16_000001_create_marketing_ratings_table`: nur Marke, Zustellung, Kampagne, Wahl, Text, Zeit.
+
+## 2.26.2 — 2026-10-13
+
+### Fixed: the hidden preheader no longer carries a tiny invisible font
+
+The preheader the renderer injects into layouts without their own `&#123;&#123; preheader }}` (and the one
+in the block layouts) was styled `font-size:1px;line-height:1px`, the block layouts also with the
+page colour as text colour. That is the combination SpamAssassin's `FONT_INVIS_MSGID` (2.5 points)
+looks for. The three properties are gone; `display:none`, `max-height:0`, `overflow:hidden`,
+`mso-hide:all` and `opacity:0` still hide the snippet, and inbox clients still read it as the
+preview text. Same change as email-templates 2.8.1.
+
+## 2.26.1 — 2026-10-13
+
+### Fixed: the text part of a template send carries the mail, not only the footer
+
+A template send (`marketing.send_email` with a template) has no campaign content, and the
+text/plain part was made from that empty content: it held the unsubscribe line and the postal
+address and nothing else. SpamAssassin flags that as `MPART_ALT_DIFF` (0.7 points) because the
+HTML and text alternatives say different things. The text part now comes from the template's own
+plain text when the email-templates entry has one, otherwise from the rendered template HTML
+(head, style and hidden preheader removed, links written as `text (url)`).
 
 ## 2.26.0 — 2026-10-01
 

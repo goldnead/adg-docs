@@ -12,6 +12,60 @@ Release notes for `goldnead/statamic-products`, as published with the package.
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## 1.12.0 — 2026-10-17
+
+Minor: credit lines know when they were added (`backlog-products-guthabenzeile-added-at`).
+
+### Added: `added_at` on every credit line
+
+A credit line created from now on carries `added_at` (ISO 8601), set by the model when it numbers the
+line. Lines from the takeover (which bring their own number) and lines saved before 1.12.0 have no
+`added_at`, which means "has always been there". Once set it is fixed: a form or import that drops or
+changes it gets the stored value back.
+
+`Access::creditLinesAt($at)` and `AccessView::creditLines(includeEnded: …, at: $at)` return only the
+lines that existed at a given moment (a grant time). A site that checks or replays a grant uses it, so
+a line added to an already granted access neither shows up as "missing" for earlier purchases nor is
+re-issued to them. `ended_at` is unchanged; `creditLines()` without `at` behaves as before.
+
+## 1.11.1 — 2026-10-07
+
+Patch: the file picker of a narrowed container showed nothing when the files sit in a subfolder.
+
+### Fixed: empty file picker for `AccessContainers::allow(['container' => 'folder'])`
+
+1.10.0 opened the picker in the folder and set core's "restrict to folder". Core hides subfolders
+in a restricted picker, so a folder that holds only a subfolder (`downloads/baraye/…`) showed
+"1–2 of 2" and not one row, with no way in. The picker now only starts in the folder and no longer
+restricts. The boundary stays on the server, which refuses any file outside the folder, also `../`
+(unchanged since 1.10.0).
+
+## 1.11.0 — 2026-10-07
+
+Minor: a new optional field on event contents and two read methods, nothing removed, no migration.
+
+### Added: a private link for buyers on an event
+
+An `event` in an access can carry a **link for buyers** (the meeting link of a paid webinar, for
+example). `statamic-events` gates nothing and its `online_url` is public, so the link lives on the
+access, http(s) only, and is read only for someone who holds it: `Accesses::buyerLinksFor($subject)`
+reads the active grants from statamic-entitlements, `Accesses::buyerLinks($heldSlugs)` takes the
+slugs. Nested accesses count; revoked, expired and pending grants do not. `contentItems()`,
+`contentsOf()` and the record as array or JSON never carry the link. Links that could break out of
+an `href` (quotes, angle brackets, whitespace, credentials before the host) are refused.
+
+## 1.10.0 — 2026-10-07
+
+Minor: `AccessContainers::allow()` takes an optional folder per container, nothing removed, no migration.
+
+### Added: narrow an allowed container to one folder
+
+`AccessContainers::allow(['private_downloads' => 'downloads'])` allows the container only below that
+folder. The file picker in the access form opens in the folder and is restricted to it, and the
+server refuses files and covers outside it, including `../` paths. Before, an allowed container was
+open in full, so private folders next to the sold files could end up in a sold access. Plain
+handles behave as before; values already stored outside the folder stay savable.
+
 ## 1.9.0 — 2026-10-04
 
 Minor: new optional arguments, nothing removed, no migration.

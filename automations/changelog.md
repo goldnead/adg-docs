@@ -12,6 +12,241 @@ Release notes for `goldnead/statamic-automations`, as published with the package
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## 2.30.0 — 2026-10-18
+
+### Changed: "Recent Grant" sees a lead magnet's grant on a reader without an account
+
+statamic-lead-magnets writes the grant of a download freebie on the address as a *contact* (subject type `lead-magnet-contact`, id a hash of the address), not as an `email` subject and not on an account. "Recent Grant" asked after those two only, so for a reader who had just confirmed a freebie it answered `found: false`, and a flow that branches on it (a welcome series that wants to bridge from the freebie) never learned that one had come first.
+
+It now asks the lead-magnets addon for the address's contact (`LeadMagnetSubject::for()`) and reads that subject's grants as well. Without the addon nothing changes. `automations.integrations.lead_magnets.subject` names the class (default `Goldnead\LeadMagnets\Support\LeadMagnetSubject`). Only "Recent Grant" is affected; "Check Access" is unchanged.
+
+No migration, no new required config key.
+
+## 2.29.1 — 2026-10-18
+
+### Fixed: the mail tile's browser is sealed off
+
+The browser that photographs a `send_email` mail for the canvas (2.28.0) ran without its sandbox and loaded whatever the mail's HTML referenced. Now:
+
+- The HTML is reduced before the browser sees it: scripts, frames, plugins, SVG, stylesheets, `<base>`, meta refresh, `image-set()` and any style block or attribute with a CSS escape are removed, and every loadable URL (`src`, `srcset`, `background`, `poster`, CSS `url()`, `@import`) survives only as `data:`, `cid:` or on the app's own host. Anything else, relative paths and `file://` included, becomes a transparent pixel.
+- Chromium is started with JavaScript off and a dead proxy that catches every request, loopback included, except the app's own host.
+- The sandbox stays on. It is switched off only when running as root (where Chromium refuses to start with it, the usual container case) or when `automations.thumbnails.no_sandbox` / `STATAMIC_AUTOMATIONS_NO_SANDBOX` says so.
+- `automations.thumbnails.timeout` (default 20 seconds per mail) replaces the fixed 30.
+- Deleting an automation now deletes its pictures (`automations/thumbs/{uuid}/`), on both the database and the flat-file driver.
+
+Not covered: a mail that references an image on the app's own host is drawn with that image (that is the point of the allow-list); a sandbox-less host (root, container) still runs Chromium unsandboxed, now on sanitized HTML with no network.
+
+### Changed: requires `goldnead/statamic-flow-canvas` ^1.6.1
+
+1.6.1 moves the canvas components from Tailwind utilities to plain CSS, so an installation that only has this addon draws them correctly.
+
+### Upgrading
+
+No migration. Set `STATAMIC_AUTOMATIONS_NO_SANDBOX=true` only if Chromium fails to start with the sandbox on a non-root user.
+
+## 2.29.0 — 2026-10-18
+
+### Added: automations on the funnels map
+
+statamic-funnels can now point its map at an automation. The card shows the automation's name, whether it is on (`enabled`), a link to its editor and the number of runs started over the period, counted the same way as the Runs insight: test runs and runs in the future are left out. The map stores only the handle; everything else is read here. Works with both the `database` and the `flat_file` driver. Needs `goldnead/statamic-brand-context` 1.17 or newer.
+
+### Upgrading
+
+No migration, no config. Run `composer update goldnead/statamic-brand-context` if the map is in use.
+
+## 2.28.0 — 2026-10-18
+
+### Added: a picture of the mail on the `send_email` node
+
+After a save, a queued job photographs each `send_email` node's mail (sample data, never a real contact)
+and the canvas draws it as a tile above the node's title, through the `thumbnail` field that
+`statamic-flow-canvas` already knows. Needs `spatie/browsershot` (a `suggest`) and a Chromium
+(`automations.thumbnails.chrome_path` or one on `PATH`); without them nothing is drawn and nothing fails.
+Pictures live on the `public` disk under `automations/thumbs/{uuid}/`, named with an HMAC and a fingerprint of the
+mail (template, subject, body), so an edited mail has no tile until it is rendered again. New contract
+`MailThumbnailRenderer`; config `automations.thumbnails.{enabled,disk,width,height,chrome_path}`.
+Known gaps: editing the content of an email template does not refresh the tile until the node changes;
+pictures of a deleted automation stay under `automations/thumbs/{uuid}/`; the browser runs without its
+sandbox and loads whatever the mail's HTML references, so use it on mails your editors write, and use a real
+queue driver (on `sync` the save waits for the browser). No migration.
+
+### Added: `Automations::cancelRunsOnMissingNodes()`
+
+A public way to close the passes that a graph edit has stranded. A run asleep in a delay waits on a
+scheduled job that names the node it resumes on; once that node is gone, the call and the run are
+cancelled together, with the given reason in the run's error message.
+
+```php
+Automations::cancelRunsOnMissingNodes(Automation $automation, array $survivingNodeKeys, string $reason): int
+```
+
+- Only wake-up calls that are still `pending` or `queued` are considered, and only runs that are
+  `waiting`, `queued` or `running` are closed. Finished runs keep their outcome.
+- Returns the number of wake-up calls cancelled.
+- It decides nothing about subjects or re-entry policies; that stays with the enrollment gate.
+- No migration, no change to the saved graph or the export format.
+
+Until now a sibling addon had to write into `automation_scheduled_jobs` and `automation_runs` directly
+to do this.
+
+## 2.27.0
+
+### Added: Check Access can just report
+
+The `entitlements.check_access` node has a third mode, `report` ("any, just report"). It never stops the run: it outputs `has_access` (and `state`) and a `branch` node splits on `nodes.<key>.has_access`. Until now the node could only continue or end the run, so "one mail for owners of X, another for everybody else" needed a workaround. `require` and `forbid` behave as before.
+
+### Upgrading
+
+No migration, no config.
+
+## 2.26.0
+
+### Fixed: Mail rules on a `flat_file` install
+
+The Mail rules screen read automations through Eloquent while its three sibling screens go through
+the repository, so under `flat_file` the list showed the rules while Mail rules said "no rules".
+It now uses `AutomationRepository`, and its setup guard leaves the definition tables out under
+`flat_file`.
+
+### Fixed: a run could resume on the wrong automation on MySQL
+
+`AutomationRepository::find()` and `findByRef()` compared the numeric `id` column with whatever they were
+given. On MySQL `id = '3f2a…'` is `id = 3`: the engine reads the leading digits of a UUID as a number, so a
+UUID starting with another automation's id returned that automation instead, ahead of the one it names. A run
+resolves its automation by UUID, so it could resume on another graph. SQLite compares strings and never showed it.
+The id is now only compared with a number.
+
+### Added: `subscriber.email` and `subscriber.first_name` on the grant triggers
+
+`entitlements.granted` and `entitlements.pending` now put the grantee into the run as `subscriber`, the same
+shape every other trigger gives. A subject of type `email` is the address itself; any other subject is looked up
+as a Statamic user by id. Without a resolvable address both values are null. This is what lets `marketing.send_email`
+find its recipient without a `to`, and what the re-entry policy (`_restart_policy`) uses as the subject key. Additive:
+existing graphs read the same keys as before.
+
+### Added: node "Wait for Automation" (`wait_for_automation`)
+
+- Holds the run while the same person is still inside **another** automation, then reports how that one ended.
+  Group Logic, evaluated again on every resume like Wait Until.
+- Config: `email` (tokenable, required), `automation` (handle or uuid, required), `poll_hours` (default 6, how often to ask
+  again while the other run is queued, running or waiting), `wait_if_missing_minutes` (default 0: with no run of the
+  person in the other automation yet, wait until that many minutes have passed since the start of this run, so a run
+  that starts seconds later is not missed), `settle` (`none`, or `next_day`: after the other run ran to the end, wait
+  until the next calendar day after it finished).
+- Output `state` (`none`, `ran_to_end`, `opted_out`, `ended_early`) and `ran_to_end` (bool, only for success without an
+  opt-out). An opt-out of that automation counts as ended at once, even while its run waits on its next send step.
+  Runs are matched by `subject_key` (the lower-cased address); test runs and the node's own run are left out.
+- The runner now puts `_run` (`uuid`, `started_at`) into the context next to `_automation`, so a node can count from the
+  start of its own run.
+- Example, a second series that must never mail on the same day as the welcome series:
+
+  ```
+  trigger → wait_for_automation(email={{ contact.email }}, automation=welcome,
+                                wait_if_missing_minutes=10, settle=next_day)
+          → branch(nodes.wait.state equals opted_out) → …
+  ```
+
+### Added: action "Recent Grant" (`entitlements.recent_grant`)
+
+- Only with `goldnead/statamic-entitlements` installed. Asks whether a person has just unlocked something: the newest
+  grant of the address that gives access now and whose activation (`starts_at`, `created_at` as fallback) lies at most
+  `within_minutes` (default 60) back. Config: `email` (tokenable, required), `within_minutes`, `sources` (comma
+  separated, empty = all).
+- Output `found` (bool), `product_slug`, `product_title`, `source`, `granted_at` (ISO 8601); always all five.
+  Not found is a success with `found` false; test mode answers `found` false. In a branch use `nodes.<key>.found`
+  **equals** `true` and the `false` edge; `equals false` is inverted (PHP compares the bool with the string "false").
+- `product_title` comes from the entitlements addon's product catalogue, then from the new config
+  `automations.entitlements.title_sources` (`['collection' => 'resources', 'match' => 'resource_slug', 'field' => 'title']`,
+  Statamic entries), then from the resource of a `goldnead/statamic-lead-magnets` grant. No hit leaves it empty, never
+  the slug. Nothing in the addon knows a site's collections.
+
+### Added: the series opt-out page can be worded per automation
+
+- `automations.sequence_opt_out.pages.<automation-handle>` takes `title`, `body`, `button`, `done`, `already_out`,
+  `scope_note`, `link_label`, `link_url`, all optional; a missing one keeps the language-file text, so a page without
+  config is unchanged. `:email` in `body` and `already_out` becomes the address. `link_url` is a path on the site or an
+  `https://` URL from config (anything else shows no link) and appears on the page, also after the opt-out.
+- New language key `sequence.back_link` (default link label).
+
+### Upgrading
+
+- New config keys, all optional with working defaults, so publishing is not needed: `automations.timezone`
+  (`STATAMIC_AUTOMATIONS_TIMEZONE`, default `Europe/Berlin`; the calendar day of `settle: next_day`),
+  `automations.entitlements.title_sources` (default empty), `automations.integrations.lead_magnets.grant_model`,
+  `automations.sequence_opt_out.pages` (default empty).
+- No migration. Publishing the config is optional: `automations.ai.max_timeout` (default 900) is new.
+- **Queue worker:** a long AI call only works if the worker lets it. Run workers with `--timeout` above the longest
+  AI node timeout and set the connection's `retry_after` above that too, or the job is killed or run twice.
+  `RunAutomation` now sets its own `$timeout` (sum of the automation's AI node timeouts + 60 s) so `--timeout`
+  only needs to be at least that.
+- An automation with a synchronous trigger that can reach an `ai_generate` node no longer validates
+  (`ai_requires_queue`); set the trigger to run in the background.
+- An `ai_generate` node inside the body of an inline loop no longer validates (`ai_in_loop`): it would run once per
+  item, but the job timeout budgets it once. Put the AI call outside the loop or run a separate automation per item.
+
+### Added: Generate with AI for long inputs (`ai_generate`)
+
+- Per node: `timeout` (seconds, empty = `ai.timeout`), next to the existing `model` and `max_tokens`.
+- Output `JSON object` with an optional JSON Schema (`type`, `properties`, `required`, `items`, `enum`). The reply is decoded,
+  checked, and every field is readable as `&#123;&#123; nodes.<node>.json.<field> }}`; invalid JSON or a schema violation
+  fails the node with a readable message. The token picker offers the schema's top-level fields.
+- The model call sits behind the `AiClient` contract (Anthropic by default) so tests can fake it.
+
+### Added: action "Fetch file from URL" (`asset.fetch_from_url`)
+
+- Downloads a file from a URL into an asset container, streamed to a temporary file and from there to the
+  container's disk; memory stays flat. The download stops at the first byte over the limit
+  (`automations.assets.fetch.max_size_mb`, default 500, or the node's own) and leaves nothing behind.
+- Optional connection: its headers or OAuth2 token are sent to the URL's own origin only. A 401 renews the
+  token once and downloads again. Redirects are followed by hand (five hops at most), every hop passes the
+  `HostGuard`, and the credential is dropped for good after the first change of origin.
+- Output for the next node: `asset_id`, `path`, `size`, `mime_type`. Without `overwrite` a taken name gets
+  `-1`, `-2`; with it the old file and its meta are restored if anything fails.
+- Config: `assets.fetch.max_size_mb` (`STATAMIC_AUTOMATIONS_ASSET_MAX_SIZE_MB`) and `assets.fetch.timeout`
+  (`STATAMIC_AUTOMATIONS_ASSET_FETCH_TIMEOUT`, the HTTP timeout of the download). Switchable under
+  `builtin_nodes.fetch_asset_from_url`. The connection is only used for a URL on its own base URL. Works with any container, including private ones from `statamic-private-media`.
+
+### Added: OAuth2 connections and connection templates
+
+- Connections get the auth type `oauth2_client_credentials`: token URL, client ID and secret, scope,
+  `client_secret_basic` or `client_secret_post`, and free extra token request fields (`grant_type`
+  can be overridden, e.g. Zoom's `account_credentials` with `account_id`). Every
+  `connection.<x>.<op>` call gets a valid token on its own.
+- The token is cached per connection until `expires_in` minus 60 s, encrypted. A 401 drops it, fetches
+  one new token and repeats the request once; a second 401 fails the node with a clear message.
+- The token URL passes the `HostGuard` on save and before each token request; redirects are not followed.
+  Client secret, extra token field values and access tokens are masked in output, errors and the run log.
+- Connection templates (`Automations::registerConnectionTemplate()`): picking one on the create form
+  fills it in, and saving creates the connection and its operations in one transaction. Built in:
+  `zoom_server_to_server` (`recordings.list`, `recording.get`) and `deepgram` (`transcribe.url`).
+- No migration.
+
+## 2.25.0 — 2026-10-09
+
+### Upgrading
+
+- No migration. Needs nothing new; the action only registers when the entitlements addon is detected.
+
+### Fixed
+
+- `de.json` no longer carries the key `Success`, which statamic/cms owns and translates identically
+  (`TranslationKeyOwnershipTest` failed on current statamic/cms).
+
+### Added: Check Access (`entitlements.check_access`)
+
+A gate for flows that wait: it looks up **now** whether an address holds a product and ends
+the run when the answer is not the one the flow needs. A condition on the trigger only knows
+the state at the moment the run started, which is wrong for a mail sent ten days later.
+
+- Settings: `email`, `product_slug`, `mode` (`require` or `forbid`).
+- When the condition does not hold the run **stops**; when the check cannot be made (addon
+  missing, bad address, the addon throws) the node **fails**. A `forbid` never passes because
+  the check broke.
+- An address is found as the Statamic user who owns it and as a subject of type `email`; access
+  is the entitlements addon's own `decide()` (active or in grace period, not revoked, expired,
+  scheduled or pending).
+- Only registered when the entitlements addon is detected. No migration, no new dependency.
+
 ## 2.24.0 — 2026-09-27
 
 ### Upgrading
