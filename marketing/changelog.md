@@ -12,6 +12,148 @@ Release notes for `goldnead/statamic-marketing`, as published with the package.
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## Unreleased
+
+## 2.41.0 - 2026-10-28
+
+### Added
+
+- The subscriber table of a list links each address to its LeadHub contact, resolved like the
+  campaign report does (normalised address, one lookup per page, no link for readers without
+  the contact permission, plain text when there is no contact).
+
+### Fixed
+
+- The campaign "send at" field is read in `marketing.display_timezone` (default `Europe/Berlin`,
+  env `MARKETING_DISPLAY_TIMEZONE`, falls back to `app.timezone`) instead of `app.timezone`. Typing
+  07:00 no longer sends at 08:00 or 09:00 on a UTC application. Stored times stay UTC and
+  `app.timezone` is untouched; already scheduled campaigns do not move. The editor, the campaign
+  listing and the report show scheduled and sent times in the same zone, with its abbreviation.
+
+## 2.40.0 - 2026-10-28
+
+### Changed (behaviour change, read before updating)
+
+- **A campaign that already has a variant subject and an `ab_share` of 10 to 50 now sends as an
+  A/B test with a winner pass instead of going to the whole audience.** Before this release the
+  value was stored and ignored, so such a campaign (draft or scheduled) sent to everybody, half
+  and half. There is no opt-in: after the update it is mailed to the test share first and the rest
+  follows after the wait. To see which campaigns this affects, run `php artisan marketing:ab-campaigns`
+  (read only) before updating; to keep the old behaviour for one of them, set its test share to 0.
+- One migration runs with the update: the table `marketing_ab_decisions`, the claim on the winner
+  decision.
+
+### Added
+
+- **A/B winner send.** A campaign with a variant subject and an `ab_share` of 10 to 50 is now tested
+  on that share first (half and half between the subjects); `marketing:send-ab-winners`, scheduled
+  every minute, sends the subject with the higher open rate to the rest once
+  `marketing.ab.wait_minutes` (default 240) have passed. A tie, or fewer than
+  `marketing.ab.min_per_variant` (default 10) delivered mails in either variant, sends variant A;
+  the reason is stored in `meta.ab`. Campaigns with `ab_share` 0 send as before.
+
+## 2.39.2 - 2026-10-23
+
+### Fixed
+
+- A login link whose path is written percent-encoded (`/%21/auto%6Cogin`, `/!%2Fautologin`), which
+  the router reads as the same route, is cut down to its target in click tracking as well.
+
+## 2.39.1 - 2026-10-23
+
+### Fixed
+
+- **A login link is no longer kept in click tracking.** A click on a link that was rewritten into
+  a signed login link (`/!/autologin?…&signature=…`, statamic-identity-contracts) still forwards
+  the reader to that URL, but the event row (`marketing_message_events.url`), the
+  `MessageClicked` payload and the campaign report (click list and per-link breakdown) now hold
+  only the page it leads to (its `to` value). Rows written earlier are cut down the same way where
+  they are read: the report and the output and `url` filter of the automations node
+  `marketing.message_clicked`. The old rows themselves are not rewritten, and the per-link
+  breakdown does not merge an old row with a new one for the same page. Every other URL is stored
+  as before.
+
+## 2.39.0 - 2026-10-23
+
+### Added: links in a sent mail to a page behind the login log the recipient in
+
+A reader who clicked the link of an automation mail to a lesson landed on the login form, with a password nobody ever told them.
+With `goldnead/statamic-identity-contracts` 1.3 or later installed (a `suggest`) and its `identity-contracts.autologin` switched on, the
+renderer now turns every matching internal link of a **sent** mail (HTML and text part) into a signed, expiring login link for a recipient
+who has an account. It does so before click tracking wraps the link: the click is counted at `/c/{uuid}`, which forwards to the login link,
+which logs the recipient in and lands on the original page. A tag link whose redirect is such a page redirects through the login link too,
+but only while the tag link is young: it now carries the time it was printed (`iat`, signed), and an older one (or one printed before this
+release) still tags and redirects, it just logs nobody in. Known limit: inside those 14 days a tag link is a login for its person, and
+unlike the other links of its mail a password change does not end it.
+Previews, the web archive and recipients without an account are untouched. `marketing.auto_login` (default true) keeps this addon out of
+it. Nothing changes without the identity package or while its auto login is off.
+
+## 2.38.0 - 2026-10-22
+
+### Added: `MessageEngagement::forMessages()`, what became of a set of mails in people
+
+Counts, for the messages named by uuid, people (lower-cased address, once however many mails or events): `sent`, `opened` (an open that
+was not a machine's, or a click), `proxy_only` (only machine opens, as Apple's Mail Privacy Protection leaves them: read or not is unknown),
+`clicked` and `unsubscribed`. Read only, chunked for SQLite. The automations map uses it for the step table of a series ("Wo springen sie ab?");
+the meaning of `machine` stays in this addon.
+
+## 2.37.0 - 2026-10-21
+
+### Added: the mail of a `marketing.send_email` step for the dry run of the map
+
+`SendMarketingEmailAction::mailPreview(array $config, array $person)` renders the mail of a step (template mode: template, subject, list,
+variables; campaign mode: the campaign) for a person made of `email`, `first_name`, `last_name`, `name`. The automations map asks for it
+with `method_exists`, so every `marketing.send_email` step of a series shows its mail in the Probelauf. It renders and nothing else: no
+consent, suppression, opt-out or cap is asked, no message row is written, nothing is sent, no link is rewritten to a tracking address and
+no open pixel is added. The words of the person are escaped in the HTML and stay text in the subject. New: `CampaignRenderer::renderForPreview()`,
+`SingleSend::previewTemplate()`.
+
+## 2.36.0 - 2026-10-20
+
+### Added: the newsletter as a card on the funnels map
+
+`brand-context`'s funnels map can now point at the newsletter. It is one fixed object (type `newsletter`, id `newsletter`) linking to the campaigns list, with a note that people inside a running sequence that pauses the newsletter are left out. No on/off switch and no weekday are shown, because this addon stores neither. The card's number is newsletter-class mails sent in the period, and it is absent (not zero) when there is no newsletter campaign. No migration, no config.
+
+## 2.35.0 - 2026-10-20
+
+### Added: `SubscriptionService::subscribeWithConsent()`, a sign-up that records how consent was given
+
+A subscription can now carry the consent it rests on, in `meta.consent`: the method (for example `booking_checkbox`), the list, the exact wording the person was shown (`text`, with its SHA-256 as `text_sha256`), the source, when it was given (`requested_at`) and when it was confirmed (`confirmed_at`).
+
+- Without double opt-in the address is subscribed at once and `confirmed_at` is the time of the consent.
+- With double opt-in the normal confirmation runs. `confirmed_at` stays empty until the confirmation link is used, and is written then.
+- An address already subscribed is left exactly as it was, with the consent it already has.
+- An empty `method`, `text` or `source`, or a `given_at` that is not a date, throws `InvalidArgumentException`.
+
+### Added: the automation node `marketing.check_received` ("Check Mail Received")
+
+Asks whether an address has already been sent a marketing mail, and can end the run on the answer. Modes `report` (default), `require` and `forbid`, as the check node for access does. Optional filters: `template` and `campaign` (comma-separated handles; a mail matching either counts), `within_days`, and `today` (since the start of the current day in `marketing.day_gate.timezone`). Outputs `received`, `count` and `last_at`. Counts mails with status `sent`, `bounced` or `sending` (stamped), so two parallel runs cannot both send; pending, failed, skipped and capped rows do not count. An unreadable address or a failed lookup is a failure, not a "no". `within_days` takes whole days only; 1.5 is refused, not cut to 1.
+
+### Added: the automation node `marketing.check_tag` ("Check Subscriber Tag")
+
+Asks whether the subscription of an address on one list carries a tag, the one a tag link put there, and can end the run on the answer. Same modes as above. With LeadHub installed the tags are read from the person's contact, where the tag link writes them; and `meta.tags` on the subscription is read in both cases. Tags are compared by slug on both sides, so "Wants Freebie" on the contact and `wants-freebie` in the node are the same tag. No subscription on the list is an answer (`has_tag` and `subscribed` both false), not a failure. Outputs `has_tag`, `subscribed` and `tags`.
+
+### Added: `newsletter_day_gate` can also hold back "one marketing mail per day"
+
+Two new optional fields: `one_per_day` (default off) and `email` (tokenable; empty uses the address the run is about). With `one_per_day` on, a run that has already sent this address a marketing mail today waits until tomorrow at the same time, as it does for a campaign. The node's output now carries `reason`: `campaign` or `mailed_today`.
+
+### Upgrading
+
+- No migration, no config.
+- The two new `newsletter_day_gate` fields are optional and off by default. Graphs saved before keep their behavior; the node's output gains `reason` when it blocks.
+
+## 2.34.0 - 2026-10-19
+
+### Added: the newsletter leaves out people who are inside a running sequence ("one track at a time")
+
+When `goldnead/statamic-automations` 2.31.0 or newer is installed and an automation is flagged **Pauses the newsletter**, a campaign skips every recipient who is, at send time, inside a queued, running or waiting run of such an automation. Skipped people do not get that issue later. Applies to campaigns of class `marketing`; reminders, digests, transactional mail and test sends are untouched.
+
+- New switch on the campaign form, **Send anyway** (`meta.send_during_sequences`, `Campaign::sendsDuringSequences()`), to send to everybody regardless. Off by default.
+- The number left out is counted per campaign (`meta.sequence_pause.skipped`, `Campaign::sequencePauseSkipped()`), logged, and shown on the report's overview as **Skipped: inside a running sequence**. Only people who would otherwise have received the issue are counted (not the unsubscribed, suppressed or out-of-segment).
+- New `AutomationsBridge::subjectsInPausingRuns()`. Without automations, with an older release, or when automations throws, the campaign goes out exactly as before (fail-open; a failure is logged).
+
+No migration. Nothing changes until an automation is flagged.
+
 ## 2.33.1 - 2026-10-18
 
 ### Changed: shortening a sequence cancels stranded runs through automations' public method

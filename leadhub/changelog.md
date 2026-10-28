@@ -14,6 +14,52 @@ Cross-version upgrade notes for the whole suite are in
 
 ## Unreleased
 
+## 2.18.0 — 2026-10-28
+
+### Added
+
+- Contact import (**Contacts → Import contacts**, permission `import leadhub contacts`): CSV/TXT upload or text
+  pasted from Excel, column mapping with suggestions (also to custom fields, or a new one), preview, then a queued
+  job that works through the file in chunks. Duplicates are merged through `ContactResolver`, no mail and no
+  "new lead" alert goes out, consent is never invented, opted-out addresses are skipped, bad rows land in a
+  downloadable report instead of stopping the run. New config block `leadhub.imports`. See the README.
+- `Support\BulkWrite`: while it is active (a contact import), the "new lead" staff alert and the outbound
+  webhook bridge skip each contact. Segments and CRM destinations still see every contact.
+
+## 2.17.0 — 2026-10-21
+
+- The CRM is a person source for the dry run's "as it is for person X" (statamic-brand-context `PersonSources`):
+  it finds a contact by address or name and hands over her tags, status, name, address, scalar custom fields and
+  whether she asked not to be written to. Read only, nothing logged, needs `view leadhub contacts`. Skipped with
+  an older statamic-brand-context.
+
+## 2.16.1 — 2026-10-18
+
+- Tests: opening a segment in the editor and saving it hands the server the same rules, for
+  custom-field, radius (`geo`) and nested-group conditions (`tests/js/segment-roundtrip.test.mjs`,
+  `npm test`). The behaviour itself has held since 2.15.0 (before, a Save turned such conditions
+  into plain field conditions that match nobody); there was no test that would have caught it
+  coming back. The editor's rule round trip moved from `Segments/Edit.vue` into
+  `resources/js/support/segmentRules.js` (`normalizeRules`, `serializeRules`) so it can be tested.
+  No change in behaviour, rebuilt CP bundle.
+
+## 2.16.0 — 2026-10-17
+
+### Changed
+
+- Settings: the addon now declares `settingsNavParent()` (`[section, name]` of its own Control Panel navigation entry). With statamic-brand-context 1.16 or newer its settings show as the sub-item "Einstellungen" under that entry; addons without a navigation of their own share one "Addon-Suite" page under Settings. Older brand-context versions ignore the method and keep the previous layout.
+- The addon no longer registers its own settings sub-item under its navigation entry; statamic-brand-context 1.16 adds it. **With an older statamic-brand-context the sub-item is gone, so update that package to 1.16 or newer together with this one.**
+
+### Upgrading
+
+- No migration, no new config key. Update `goldnead/statamic-brand-context` to 1.16 or newer.
+
+## 2.15.1 — 2026-10-14
+
+- Fix: `2026_07_24_100000_add_brand_id_to_leadhub_tables` failed on PostgreSQL with `SQLSTATE[2BP01]`,
+  because a unique is a constraint there and cannot be removed with `DROP INDEX`. Uniques are now
+  dropped with `dropUnique`. Verified with a full `migrate` and `migrate:rollback` on PostgreSQL 16.
+
 ## 2.15.0 — 2026-10-01
 
 ### Behoben: eine Umkreis-Bedingung ohne Land bleibt ohne Land
@@ -914,6 +960,8 @@ green against v8.1.2: 479 passed, 2160 assertions.
 It also blocked `goldnead/statamic-marketing`, which requires this package.
 
 ## Unreleased
+
+## 2.17.0 — 2026-10-21
 ### Fixed — the webhook-manager integration job tested nothing, then tested nothing loudly
 
 `scripts/test-webhook-manager.sh` staged its throwaway copy with `git archive HEAD`.

@@ -12,6 +12,88 @@ Release notes for `goldnead/statamic-courses`, as published with the package.
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## Unreleased
+
+## 0.8.2 — 2026-10-28
+
+### Fixed
+
+- A bare file path in a lesson block (a block stores no container handle) is now looked up only in the allowed
+  containers: `courses.downloads.containers` (env `COURSES_DOWNLOADS_CONTAINERS`, comma-separated) plus
+  `courses.downloads.container`. Before, every asset container was searched, so a lesson could resolve a file
+  from a container that was never meant for courses. `coaching_recordings` is never searched, whatever the
+  config says. With neither setting present every container is searched as before, except `coaching_recordings`.
+## 0.8.1 — 2026-10-21
+
+### Added
+- Funnels map dry run of a course (statamic-brand-context 1.24): the course is unlocked, and each lesson shows when it
+  opens for a learner, by the course's drip schedule (days, schedule, date, day of month). Lessons after a payment or
+  with no known date are marked unknown. Read only: nothing is enrolled, opened, written or sent. Forty lessons at most,
+  the rest counted in one line.
+
+## 0.8.0 — 2026-10-21
+
+### Added
+- Funnels map detail panel: a course card now opens with the number of lessons and the lessons themselves (title,
+  section as the small line), twelve at most, the rest counted. Read only, one lesson query. Needs
+  statamic-brand-context 1.19 for the panel; older versions simply do not ask.
+- Funnels map detail panel: shown only to users who may view the courses collection's entries
+  (`detailsAuthorized`, closed without a user). Needs statamic-brand-context 1.20; on 1.19 the panel stays empty.
+  Lessons in draft are neither listed nor counted.
+
+## 0.7.1 — 2026-10-19
+
+### Fixed
+- Funnels map: a course without a `product` field no longer draws an edge from a product that does not exist. The
+  slug fallback (0.7.0) only draws the edge when the map knows a product with that handle; otherwise the map showed a
+  red "broken reference" card for a course that is opened some other way (a lead magnet's access, say). A product
+  named in the field stays an edge even when it is missing, because that one is a real broken reference. Without
+  the products addon on the map, the fallback draws nothing.
+
+### Upgrading
+- No migration.
+
+## 0.7.0 — 2026-10-19
+
+### Added
+- Funnels map: with statamic-brand-context 1.18 or later, every course draws an edge from the product that opens it
+  (`product` -> `unlocks` -> course). The product is the course's `product` field, or the course slug when the field
+  is empty. A course without a product slug has no edge. The edge carries no number.
+
+### Upgrading
+- No migration. The edges need statamic-brand-context 1.18 or later.
+
+## 0.6.0 — 2026-10-18
+
+### Added
+- Funnels map: with statamic-brand-context 1.17 or later, every course is an object the map can point at
+  (`type` `course`, id = the course slug). The map shows the title, a link to the entry in the Control Panel, whether
+  it is published, and one number: learners who started the course in the period (enrollments created in it). A
+  course that does not exist has no number. Without brand-context nothing is registered.
+
+## 0.5.1 (2026-10-18)
+
+### Fixed
+- Video hints: "From" and "To" are validated in the lesson form (`mm:ss`, `h:mm:ss` or seconds; "From" is required).
+  A time the parser could not read made the hint button silently never appear. Sites that copied the blueprint add
+  the same rules by hand (`--merge` does not change an existing field).
+
+## 0.5.0 (2026-10-18)
+
+### Added
+- Content boxes on lessons (needs statamic-offers 1.17 or later; without it nothing is shown). The lesson and the
+  course get a "Boxes" section: `lesson_boxes` / `course_boxes` (which box stands under the video or at the end of the
+  lesson) and, on the lesson, `video_hints` (a hint button over the video between two times, `mm:ss`, with an
+  optional short text). The words, the link and the audience live in the box.
+- `Courses::lessonBoxes($user, $courseSlug, $lessonSlug)` returns `below_video`, `end` and `hints` for one learner,
+  asking `Offers::contentBoxes()` with the learner as viewer, so the box's audience (LeadHub tags, groups) decides.
+  Boxes of the course come before those of the lesson. A hint carries `from`, `to` (null: until the end), `text`,
+  `label`, `url`.
+
+### Upgrading
+- No migration. Run `php artisan courses:install --merge` to add the fields to the lesson and course blueprints
+  (see first with `--dry-run`), and `php artisan offers:install-boxes` (statamic-offers) for the box collection.
+
 ## 0.4.0 (2026-10-04)
 
 ### Upgrading
