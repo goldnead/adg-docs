@@ -159,6 +159,40 @@ Only ever moves, never overwrites, never deletes, no-op on a second run.
 somebody who unsubscribed from Acme has said nothing about Contoso. List *handles*, as above, are
 the deliberate exception.
 
+## A list you keep for somebody else
+
+Since 2.44.0. A platform whose customers write to their own people needs a list per customer, and
+those people are not the platform's contacts. Mark such a list `separate`:
+
+```php
+app(MailingListRepository::class)->save(new MailingList(
+    handle: 'choir_7',
+    name: 'Klangwerk',
+    doubleOptIn: true,
+    separate: true,
+    fromName: 'Klangwerk e. V.',
+));
+```
+
+In YAML the two keys are `separate: true` and `from_name:`. For this list only:
+
+| | |
+| --- | --- |
+| LeadHub | No contact, no tag, no timeline entry, and nothing written on a contact who already has that address |
+| Your own reach | No frequency cap, no automation, no webhook, no Insights figure, no page in the public archive |
+| Preferences | Not in anybody's preference centre; its mails link to this addon's unsubscribe page |
+| Sender | `from_name` on the confirmation and on campaigns that name no sender. The address stays yours |
+| Footer | No postal line of yours. Put the customer's own into the content |
+| Sign-up | The public endpoint answers 404. Build a form and call `SubscriptionService::subscribeWithConsent()` |
+
+The suppression list still holds: an address that bounced hard or complained is not mailed for
+anybody.
+
+::: warning Decide this when you create the list
+Each subscription takes the mark over when it is created, and keeps it when the list changes or
+goes.
+:::
+
 ## Designing lists
 
 **One list per relationship, not per campaign.** "Newsletter" is a relationship. "Spring 2026
