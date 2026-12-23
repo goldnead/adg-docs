@@ -12,6 +12,163 @@ Release notes for `goldnead/statamic-products`, as published with the package.
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## Unreleased
+
+## 1.21.1 — 2026-12-22
+
+### Fixed
+
+- CSV export and import on single-brand installs now include products that carry a brand id.
+  Before, the export was empty and the import refused them.
+
+## 1.21.0 — 2026-12-22
+
+### Added
+
+- Export and import products and variants as Excel-compatible CSV in the Products utility or via
+  `products:export` and `products:import`. Includes brand scoping, a dry run, row-by-row changes,
+  atomic writes and stock checks against the export snapshot.
+
+### Fixed
+
+- The Control Panel and catalogue now support tax classes and fixed book prices for all one-time purchases, including sheet music downloads.
+
+## 1.20.1 — 2026-12-20
+
+### Fixed
+
+- Merge the package config, so `statamic-products.manage_stock` has its default without publishing. Publish it with the `statamic-products-config` tag.
+
+## 1.20.0 — 2026-12-20
+
+Requires `goldnead/statamic-payments` ^1.34.
+
+### Added
+
+- Physical products and individual SKUs support stock reservations through Payments 1.34. Blank stock is unlimited. The catalogue reports `available` after reservations. Payment fulfilment deducts stock once.
+- Use `app(\Goldnead\StatamicProducts\Support\Inventory::class)->restock($sku, $quantity, $reason)` for returns. Stock movements include manual adjustments with the Control Panel user ID.
+- Set an alert threshold per variant and filter products by low stock. `Goldnead\StatamicProducts\Events\StockRunningLow` fires after commit when on-hand stock falls below the threshold. Reaching the threshold resets the alert.
+
+### Fixed
+
+- Reserve, release and sell stock with conditional updates in ID order within each table, products first. Products without a database row or stock limit create no reservations.
+- Check current reservations before renaming or deleting products and variants. Log low-stock listener failures after commit so payment fulfilment can continue.
+- Keep stock checks and deletion in one transaction. Read current reservations even inside an older transaction and restock only the resolved product or variant.
+- Restore missing movement indexes when restarting a partial stock migration.
+- A product row shadowed by the configured catalogue keeps its stock: the configured product is what was sold.
+
+### Known limits
+
+- Renaming a SKU, or switching it from unlimited to limited, in the same instant as a checkout can leave that checkout unreserved.
+- Under MySQL a release racing a new checkout can deadlock. InnoDB rolls back one side whole, so no stock is lost; the request fails and is retried by the customer, Stripe or the sweep.
+
+### Upgrading
+
+- Run the migrations before accepting orders. The stock migration can resume after a partial run. The follow-up migration records which payments already have stock reservations.
+- Set `statamic-products.manage_stock` to `false` to stop new reservations and report all items as available. The binding stays active so existing holds can still be released or sold.
+
+## 1.19.0 — 2026-12-20
+
+### Added
+
+- Physical products (`physical`) need no target and are always non-digital. The Control Panel requires the manufacturer's name, postal address and email for the GPSR, plus the responsible person's contact details in the EU if the manufacturer is outside the EU. The catalogue entry carries the GPSR details, including any safety instructions, and the optional tax class and fixed book price flag.
+- `Product::variants()` returns one `ProductVariant` per option combination. In the Control Panel, drag options and their value tags into order, then save to generate up to 500 combinations. The table lets you edit each SKU, price in cents, stock and active status. A blank price uses the product price and blank stock means unlimited stock.
+- `VariantOptions::sync()` generates and updates combinations. Renaming or reordering values in the editor keeps their SKUs, prices and stock. Removing a value deletes its unsold variants, including their prices and stock. Sold variants are retired and shown separately.
+- `OfferHandles::forProducts()` finds offers that include a product handle or SKU, including other items in a bundle. `OfferHandles::prefixed()` returns the offer handles with the site's configured prefix.
+
+### Changed
+
+- Product handles and variant SKUs must be unique across the catalogue. Once a product has non-retired variants, use the SKU at checkout. The catalogue lists and resolves only active variants of active products and includes the parent handle in `product`. Products without current variants still use their own handle.
+- Selling a variant freezes its SKU and the parent product's handle and prevents deletion of either. Unsold sibling SKUs remain editable.
+
+### Fixed
+
+- A paid offer now locks the handles of the products it contains, including bundle items. The product page includes buyers who paid through an offer alongside direct buyers and also shows offers and purchases for its variants.
+
+### Upgrading
+
+- This release requires `goldnead/statamic-payments` `^1.17` (previously `^1.15`). The sale check reads `payment_items.offer`.
+- After updating, run `php artisan migrate`. These four migrations add the physical fields and variant tables and reserve existing handles and SKUs.
+  - `2026_12_20_100000_add_physical_fields_to_products.php`
+  - `2026_12_20_110000_create_product_variants_table.php`
+  - `2026_12_20_120000_create_product_catalogue_handles.php`
+  - `2026_12_20_130000_add_retired_to_product_variants.php`
+- Control-Panel bundle rebuilt (JavaScript and CSS).
+
+## 1.18.0 — 2026-11-30
+
+Minor because the model now refuses to change the handle of a sold product (a save that bypasses the controller used to be able to), and because `ProductsController::update()` and `destroy()` (and the same actions for accesses) now take the id instead of a bound model, so a product of another brand answers 404.
+
+### Fixed
+
+- Saving a product with a request that does not send `interval` (or `currency`) no longer empties the payment rhythm, instalment count, trial days, trial amount and currency. Only fields that were sent are changed; an explicitly sent empty `interval` still clears them.
+- Updating or deleting a product or an access of another brand now answers 404, like the detail page already did. Single-brand installs are unaffected.
+- Failures that were swallowed silently now reach the log: the file pickers, course and event lists of the access form, the brand names of the access picker, the catalogue guard (with the exception itself), and an access pointing at a deleted course. The event list is logged when it is capped at 500 entries.
+
+### Changed
+
+- The Control Panel product page (`/cp/utilities/products/{product}`) and access page (`/cp/utilities/product-accesses/{access}`) now ask the setup guard of `goldnead/statamic-brand-context` 1.27 or newer first: on a database whose migrations have not run they show the same setup screen as the listings instead of an HTTP 500. brand-context stays optional (`suggest`); without it, or with an older version, the pages behave as before. No migration, no new config key.
+- A sold product's handle is frozen on the model as well, not only in the form: a save outside the Control Panel (command, seeder, code) that changes the handle of a sold product now throws a validation error.
+- Products and accesses whose target could not be checked are counted apart from those whose target is missing. The listings show a second banner for them (`dangling_unknowable_banner`, `access_unknowable_banner`) instead of showing no warning.
+
+### Upgrading: no migration, no new config key, Control-Panel bundle unchanged.
+
+## 1.17.1 — 2026-11-16
+
+### Changed
+
+- The package download no longer contains `art/` and `MARKETPLACE.md` (`export-ignore`). No code change, no migration, no new config key.
+
+## 1.17.0 — 2026-10-21
+
+### Added: dry run of a product (`paths()`, `react()`, `simulationAuthorized()`)
+
+The funnels map's Probelauf asks a product what it would do when it is bought: a checkout line, one access line per grant, and the grant event for the connected automations. Nothing is charged, invoiced, sent or granted. An inactive product stops the path, an unknown one is answered as unknown. `simulationAuthorized()` is the same permission as the panel details. Needs statamic-brand-context with the simulation classes; the trait is `SimulatesProduct`.
+
+## 1.16.0 — 2026-10-21
+
+### Added: `ProductMapObjects::details()`
+
+The funnels map's side panel shows what the panel's head and the card do not already say: the billing interval and the access the product grants. Nothing is repeated: the head (`MapObject::detail`) carries the price once, the card (`metric()`) the paid orders of the period once. `details()` returns null when there is nothing more to say.
+
+### Added: `ProductMapObjects::detailsAuthorized()`
+
+brand-context 1.20 asks the provider before it serves the panel. The answer is yes for a user with `access payments utility` (the permission that shows orders and payments in the CP), or with `access products utility` when the payments table is missing. No user, or one that cannot answer, is a no. The panel needs brand-context 1.20; on 1.19 it stays empty.
+
+### Changed: the price reads in the CP language
+
+The map's price line is written like the CP writes numbers: `199,00 €` in German (non-breaking space), `€199.00` in English, a currency code with a space (`CHF 199.00`) where there is no symbol. It was `199.00 EUR`.
+
+## 1.15.0 — 2026-10-20
+
+### Added: `ProductMapObjects::productsGranting($slug)`
+
+Names the products whose purchase grants an entitlement slug. The funnels map uses it (via statamic-automations) to draw a product to an automation that listens to the grant, not to the product handle. Computed on demand, nothing stored.
+
+## 1.14.0 — 2026-10-19
+
+Minor: the product card on the funnels map shows a number.
+
+### Added: paid orders on the product's map card
+
+A product's card on the funnels map now shows the number of paid orders for that product in the
+period. An order counts once, whether it has a line for the product or names it in the legacy
+single-product column. This is the order count, not the revenue figure of the `statamic-payments`
+"Orders" insight.
+
+### Upgrading: no migration
+
+## 1.13.0 — 2026-10-18
+
+Minor: products can be pointed at from the funnels map.
+
+### Added: products as map objects
+
+Products register a map provider with `statamic-brand-context` (1.17). A funnels map can point at a
+product by its handle and shows its name, a link to the Control Panel, whether it is active, and its
+list price. The card shows no number: orders are counted by `statamic-payments`, and this addon does
+not repeat that count.
+
 ## 1.12.0 — 2026-10-17
 
 Minor: credit lines know when they were added (`backlog-products-guthabenzeile-added-at`).

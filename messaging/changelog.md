@@ -12,6 +12,33 @@ Release notes for `goldnead/statamic-messaging`, as published with the package.
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## 0.1.3 — 2026-11-30
+
+Patch: fixes and logging only, no change a host has to adapt to. The one signature change (`markRead()` returns an `int`) is additive for callers.
+
+### Fixed
+
+- A conversation whose other account has been deleted shows the label `DELETED_LABEL` ("Konto gelöscht") instead of an empty name (`Conversation::displayName()`).
+
+### Changed
+
+- `ConversationService::markRead()` returns how many messages it marked (return type `int`, was `void`). Callers that ignore the return value are unaffected.
+- Realtime: a failed announce now writes a warning with the type, conversation ID, message ID and exception class. No message text or addresses are logged. `report()` still runs as before.
+
+### Upgrading
+
+- No migration, no new config key, Control-Panel bundle unchanged.
+
+## 0.1.2 — 2026-11-16
+
+### Changed
+
+- `composer.json` requires `goldnead/statamic-teams` `^0.5` (was `^0.4`). Composer treats a 0.x minor as breaking, so `^0.4` did not accept teams 0.5.0 and a site could not install both. No code change: teams 0.5 only adds (more than one role per member, new events and a migration), messaging uses no part of it that changed.
+
+### Upgrading
+
+- Update `goldnead/statamic-teams` to 0.5 and run `php artisan migrate` for its new tables.
+
 ## 0.1.1 — 2026-10-15
 
 ### Fixed

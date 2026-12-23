@@ -12,6 +12,57 @@ Release notes for `goldnead/statamic-email-templates`, as published with the pac
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## 2.10.0 — 2026-11-30
+
+Minor because the output changes in one case: a configured layout view that does not exist now falls through to the next layout of the chain instead of sending the mail unframed.
+
+### Fixed: failures that used to pass silently are logged, and output no longer goes out broken
+
+- Layout chain: a layout view that is configured (entry layout, default layout, branded layout) but does not exist is skipped, and the next one in the chain is used. It is logged as a warning once per view, layout handle and process. Before, the mail left without header, footer and unsubscribe link and nothing said why. The body is still returned raw when no view in the chain exists. This is the one change in output: a mail that went out unframed because its configured view was missing now gets the next layout of the chain.
+- A brand callback that throws is no longer caught and run a second time. The error is passed on to the caller, as the callback's own error.
+- Bard bodies: when the tiptap renderer fails, the fallback to Statamic's augmentor is logged at info level with the template handle. When both renderers fail, the body is sent empty and a warning names the template.
+- Absolute links, merge variables and function tags: a PCRE error keeps the text or HTML as it was written (before, it came out empty) and is logged as an error with the error message.
+- Core mails: when a template mail cannot be sent, the template slug, the recipient account id (never the address), the notification class and the message are logged, and the exception is thrown on as before.
+- Marketing template source: when statamic-marketing is installed and bound but failing, a warning is logged, because the import would otherwise end with "No file-based templates found" and exit 0.
+- Live preview passes the template handle to the renderer, so a tiptap fallback in the preview is logged like the one in a send.
+
+### Upgrading
+
+- No migration, no new config key, Control Panel bundle unchanged.
+
+## 2.9.2 — 2026-11-16
+
+### Fixed: the snapshot preview shows only the current brand's snapshots
+
+- `GET /cp/email-templates/snapshots/{snapshot}/preview` answered every logged-in Control Panel user for every brand's snapshot. On a multi-brand install it now answers 404 for a snapshot of another brand (and for none when no brand is resolved). A snapshot without a brand counts as the default brand's; where no default brand exists, such old snapshots answer 404. Single-brand installs are unchanged. The id is still sequential; the preview needs no permission of its own so consumers can keep embedding it as an iframe.
+
+## 2.9.1 — 2026-10-18
+
+### Fixed: a fallback that is already a complete layout is not wrapped in the branded shell again
+
+- `EmailTemplates::resolve()` accepts `branded => false` in the array a caller's fallback returns. The body is then handed back as is. Marketing's template files carry their own header and footer; with a branded layout configured they were framed a second time and, on a phone, the mail came out wider than the screen. Without the key nothing changes.
+
+## 2.9.0 — 2026-10-17
+
+### Changed
+
+- Settings: the addon now declares `settingsNavParent()` (`[section, name]` of its own Control Panel navigation entry). With statamic-brand-context 1.16 or newer its settings show as the sub-item "Einstellungen" under that entry; addons without a navigation of their own share one "Addon-Suite" page under Settings. Older brand-context versions ignore the method and keep the previous layout.
+
+### Upgrading
+
+- No migration, no new config key.
+
+## 2.8.1 — 2026-10-13
+
+### Fixed: the preheader no longer trips SpamAssassin's FONT_INVIS_MSGID
+
+The hidden preheader snippet carried `font-size:1px;line-height:1px;color:transparent`
+on top of `display:none`. That short, invisible-font style is exactly what SpamAssassin's
+`FONT_INVIS_MSGID` rule (2.5 points) looks for, and it sank a welcome mail from 9/10 to
+6/10 in mail-tester. The three properties are gone; `display:none`, `max-height:0`,
+`overflow:hidden`, `mso-hide:all` and `opacity:0` still hide the snippet, and inbox
+clients still read it as the preview text.
+
 ## 2.8.0 — 2026-09-25
 
 ### Added: a registry for which mail goes out when

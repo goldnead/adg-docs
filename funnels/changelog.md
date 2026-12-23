@@ -12,6 +12,329 @@ Release notes for `goldnead/statamic-funnels`, as published with the package.
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## 1.40.0 — 2026-11-18
+
+### Added
+
+- `funnels:retry-mails` (options `--max-tries=3`, `--min-age=10`, scheduled every 15 minutes with the addon's other jobs) puts failed funnel mails back on the queue, a mail waiting in its backoff at most once. A mail is tried at most three times in total (`SendFunnelMail::MAX_ATTEMPTS`); the new column `attempts` on `funnel_mail_deliveries` counts every real send attempt. Migration `2026_11_18_100000_add_attempts_to_funnel_mail_deliveries_table`.
+
+### Changed
+
+- A funnel mail either goes out or stands as a failure in the delivery table; a failing `markSent` after the send no longer causes a second send.
+- `FunnelCompleted` fires after the transaction has committed (`DB::afterCommit`), also when two webhooks arrive at the same time. A purchase that arrives by webhook closes its funnel.
+
+### Fixed
+
+- A webhook finds its visit again after an upsell click, and an unpaid free line no longer makes a funnel wait for a webhook.
+- After a one-click charge the upsell does not open a second checkout path.
+
+### Upgrading
+
+- Run `php artisan migrate` (one new column `attempts`, default 0, no data change). Requires statamic-payments 1.30 or newer. No new config key. The retry runs by itself every 15 minutes as soon as the host runs `schedule:run`.
+
+## 1.39.1 — 2026-11-17
+
+### Fixed
+
+- Control Panel: the detail pages (the funnel edit, preview and update, and every Landkarte page: show, update, delete, objects, details, probelauf and connections, plus the legacy map address) show the same setup screen as the listing when the addon's tables are missing, instead of a query error (HTTP 500). They carry the `brand.setup-guard` middleware of statamic-brand-context 1.27, which runs before route-model binding.
+
+### Upgrading
+
+- Requires statamic-brand-context 1.27 or newer. No migration, no new config key.
+
+## 1.39.0 — 2026-10-22
+
+### Added: page counting without a cookie (`page_tracking.mode = cookieless`)
+
+The `statamic-funnels.track` middleware can count a page with no cookie and no consent question. The visit is a keyed hash of the app key, the day, the funnel, the IP and the user agent, changing every day; nothing of the IP or the agent is stored. The same person reloading on the same day is one visit and one `entered`, the next day is a new visit. Later steps (lead magnet requested, the walk after the confirmation click, the end of an automation) attach through the address, as before. `cookie` stays the default, with `consent_service`. Set `STATAMIC_FUNNELS_PAGE_TRACKING_MODE=cookieless` or the config key.
+
+## 1.38.1 — 2026-10-22
+
+### Fixed: the editor's "Live" link for a funnel that starts on a page of the site
+
+A funnel without an entry step (its first step is an outside step with a path) answers 404 at `/f/{handle}`, and that was the address the editor and the list linked to. They now link to the page of the outside step. Funnels with an entry step are unchanged.
+
+## 1.38.0 — 2026-10-22
+
+### Added: the outside step, a page of the site (and a course) as part of a funnel
+
+A funnel can now describe a journey that does not run on its own pages: a landing page of the site, a lead magnet, a mail course.
+
+- **Outside step** (`external`), with a `path` (a page of the site) and an `automation` (the handle of an automation). It renders nothing and has no URL.
+- **`statamic-funnels.track:{funnel},{nodeKey}`**, a route middleware: opening the page enters the step, once per walk. It never changes the response, ignores crawlers, monitors, prefetches, partial reloads, script requests, non-GET, non-200, the Probelauf and unpublished funnels, and logs and swallows every failure. `page_tracking.consent_service` makes the cookie wait for consent.
+- **lead-magnets** asking for a resource and proving the address are recorded (once each) on a `lead_magnet` step whose ways in are all outside steps, on the walk found by cookie, then by address. The walk carries on.
+- **statamic-automations** (`AutomationRunFinished`, 2.42): the end of a run leaves the outside step that names the automation, and ends the walk when an end step follows. New step event `automation_finished`.
+- No backfill, no change for existing funnels.
+
+## 1.37.1 — 2026-10-22
+
+### Fixed: a copied freebie that is not fresh says what that means
+
+A real person whose freebie was unlocked days ago showed the switch "Über ein Freebie gekommen" on, and the way went the plain route: true to
+the newsletter (it counts only the last hour), but it read as a contradiction. The line under the freebie now says so, and says that switching
+off and on again treats the freebie as fresh.
+
+## 1.37.0 — 2026-10-22
+
+### Added: "Person anpassen" says how she came: through a freebie, or not
+
+- A new group in the stack of the Probelauf: a switch "Über ein Freebie gekommen" and, when on, the choice of the freebie (the lead
+  magnets of the map that give access, by the title a reader knows). It answers the question the newsletter's welcome series asks on entry
+  ("Gerade etwas freigeschaltet?", "Über ein Freebie gekommen?"), which no map can know on its own. The page only sends the trait
+  `entitlements.recent_grant` (and `…_age` for a real person); the addon that owns the question (statamic-automations 2.40) reads it. Off is
+  the default: she came to the newsletter directly, which assumes no freebie. A real person from the contact list brings her own: the
+  switch is on with her freebie and says how long ago. The list comes from the lead magnets addon (`simulationFreebie()`, 3.19), asked
+  by name and only when it is there. The group is not shown when the map gives no freebie.
+
+## 1.36.0 — 2026-10-21
+
+### Added: `page_preview.address_field` for pages with no route
+
+A site whose pages are served by its own controllers has collections with no route: `Entry::url()` is null and the Probelauf said "The
+page has no address" for every page. The site names the field that holds the path of an entry (adriangoldner.com: `route_path`) in
+`statamic-funnels.page_preview.address_field` (env `FUNNELS_PAGE_PREVIEW_ADDRESS_FIELD`); it is asked only when Statamic has no address
+of its own, and only a plain path of the site counts (no host, scheme, query, fragment, dot segment, backslash or control character).
+The page is rendered as before (asked of the application over the server's own request, marked as a look), and the dry run names it with
+that address. Empty setting: unchanged.
+
+## 1.35.2 — 2026-10-21
+
+### Changed
+
+- The fonts a page takes in as data are the Latin ones: a font package ships a file per script (`-latin-ext-`, `-cyrillic-`, `-greek-`, ...)
+  and a German page uses only the Latin files. Those of other scripts stay links. A page of adriangoldner.com goes from 1.95 MB to about
+  a third of that. The limit of one page is 900 KB of data.
+
+## 1.35.1 — 2026-10-21
+
+### Fixed: the page of the Probelauf showed in a fallback font and without its drawn strokes
+
+The frame has no origin (an empty `sandbox`), and a browser fetches a web font or a mask image from another origin only when that
+origin sends a CORS header, which a site's static files do not. So the page showed in a system font (a headline broke at 390 px) and
+the strokes a stylesheet draws with `mask-image` were gone. The site's own stylesheet is now read on the server and put into the page
+as a `<style>`, with the fonts (`woff2`, `woff`, `ttf`, `otf`) and vector images (`svg`) it names written in as `data:` URLs (at most
+300 KB a file, 1.2 MB a page); every other address in it is written out in full. A stylesheet that is not `text/css`, or that holds
+`</` or `<!--` (the only things that can end a `<style>` element), is left as the link it was.
+
+### Changed
+
+- **"Links on this page"** leaves out the site's frame: links in a `nav`, a `footer`, a `role="navigation"`/`contentinfo` area and in a
+  `header` that stands outside the content (`main`, `article`, `section`). On a framework page the menu and the footer were 35 of 40
+  entries and pushed the page's own links (the button, the second way) out of the list. A `header` inside the content stays.
+
+## 1.35.0 — 2026-10-21
+
+### Added: the Probelauf shows the real page of an application route too (server-side rendering), and a look still counts nothing
+
+Pages that the application builds itself (a front-end framework, as most of adriangoldner.com) used to show only their reason and the
+picture of a funnel step. They are now shown as the server draws them: the Probelauf asks the application for the page over a request
+of its own to the site's address (only to a host that is the site's own), takes the markup its server-side rendering answers, and runs it through the same safety as every page
+(no script, no `<noscript>`, no frame, no form action, no link address, a policy that loads from the site itself and nowhere else).
+The frame is still `sandbox=""`: nothing in it runs, so the page is the page as the server drew it (an element that only a script
+would fade in stays as the server wrote it).
+
+- **The pass** (`Support\PagePreviewToken`): minted by the server for one path, sent in the header `X-Funnels-Page-Preview` (not in an
+  address), never handed to a browser, deleted as soon as it has been used once or the answer is in, and good for two minutes at most.
+  It marks only a plain GET for the path it was minted for.
+- **The mark** (`Http\Middleware\MarkPagePreview`, first in the `web` and `statamic.web` groups): a request with a good pass is a look
+  ({@see ProbePreview}), keeps its session in memory, sets no cookie, is not cached or indexed, and shares `probe_preview` and
+  `preview` with the views, so a template can leave its analytics script out, and is kept out of Statamic's static cache
+  (`Http\Middleware\KeepPreviewOutOfTheCache`). A made-up, spent, expired or wrong-kind pass marks nothing; a good pass for another
+  path than the one asked is answered 404 and logged, never served as a visit.
+- **Config** `page_preview.app_pages` (default on) and `page_preview.url` (`FUNNELS_PAGE_PREVIEW_URL`: the web server itself, with the
+  site's host as the `Host` header, for a host with a login in front of its public address). Off: such a page shows its picture and the
+  reason, as before.
+- A site that counts visits must ask `Goldnead\StatamicFunnels\Support\ProbePreview::active()` (or the `preview` / `probe_preview`
+  view variable) before it counts: a middleware that remembers where a visit came from, an analytics tag in the layout.
+
+### Changed
+
+- **The mail frame is sealed completely:** `sandbox=""` (no `allow-same-origin` any more). Without an origin the frame cannot be asked
+  how tall the mail is, so it is a window of a fixed height (40rem, at most 70% of the screen) and the mail scrolls inside it.
+- **"Links on this page"** lists the links of the page's own content: the notices of an embedded service (the privacy page of a video
+  host, a placeholder of an embed) are left out, and a place that is linked twice is listed once (`/go/x`, `/go/x/` and `/go/x#a` are
+  one).
+
+## 1.34.0 — 2026-10-21
+
+### Changed: the Probelauf opens on one person ("[Person] gets [Lead magnet]"), not on a developer's list of switches
+
+The tab used to open on "every way through the map" with ten controls above it. It now answers the question an operator
+has: what does a person who gets this lead magnet experience?
+
+- **Start:** a sentence, "Testperson ▾ holt sich V4 Zugang zum Kurs ▾", a "Simulation" badge, "Person anpassen" and, as a quiet
+  link, "Alle möglichen Wege ansehen (N)" (the tree of before, unchanged). The first start is a lead magnet when the map has one. The
+  verb follows the event that begins the way (gets, buys, starts, arrives at, is given access to).
+- **Two columns:** on the left what happens to her, by day (a mail, a page, access, a decision; cards and waiting are not rows). A day
+  after the first one says "Bis hierher vorspulen". On the right "Das sieht die Person": the mail, the page, or her account at that
+  moment, and "Warum kommt das?" once for the step that is open instead of "Warum?" on every row. The first mail with something to
+  show is open at the start. "Wirkung unbekannt" is one sentence at the end, naming the cards.
+- **What she does** sits right under the subject: Öffnet, Klickt "&lt;link text&gt;" (one button per link, a menu from four on), Kauft … ▾,
+  Meldet sich ab, and "Wann" (right away … 30 days). A pressed button is on her way; pressing it again takes it off. No raw tracking URL.
+- **Person anpassen** is a stack from the right: who walks through, tags and access chosen from the map by name (tags may still be
+  typed), "Hat sich abgemeldet", the automations she has been through, "Zurücksetzen" and "Fertig". The two person pickers are one.
+- **The mail frame** is as tall as the mail, and an image that is switched off is a quiet area with its alternative text (the server
+  does this: `MailFrame`). The note under it is one line. The frame is `sandbox="allow-same-origin"` (no scripts, the policy inside
+  the document lets it fetch nothing): without `allow-same-origin` nothing outside could read how tall the mail is.
+- The tab no longer shows the map's subtitle.
+
+### Added: a real preview of the page, and a look is no visit
+
+On a page step the right column shows the page itself: the Statamic entry is rendered **on the server** (its own template and layout,
+through Statamic's response for the entry, no request over the network), made safe, and put in an iframe with an **empty
+`sandbox`** (no script, no same-origin, no forms, no navigation) at 1280 (scaled) or 390 wide. `POST landkarten/{id}/probelauf/page`
+takes the place in the planned way, as the mail endpoint does. The markup has no script, no `<noscript>` (a sandbox without scripts
+would show its pixel), no frame, no third party's stylesheet; a policy on the document lets it load from the site and nowhere else; every
+link points nowhere and is listed with its target ("Klickt …" only shows the target: a lead magnet's confirmation, a download
+counter, a smartlink are never followed).
+
+Not every page can be built this way. A page the application serves through a route of its own (a controller with a front-end framework),
+a draft, a protected page, a redirect and a render that fails say so, and show the picture of the funnel step that names the entry when
+there is one.
+
+A render is **a look, not a visit**: the request carries `ProbePreview::ATTRIBUTE` and everything that counts asks it: `FunnelWalk`
+(no visit row, no cookie, no step event, no "entered" webhook, no completion), `Split::variantFor` (A, nothing written), `Tracking`
+(no code, no server call to the pixel), `FunnelController::render` (the preview path). A test for each place proves a visitor is
+counted and the same call as a look is not.
+
+### Added: `options` on the Probelauf answer
+
+`access` (every lead magnet, product and course of the map, by name and kind) and `tags` (what the map's automations ask for, when
+the automations addon has `simulationTags()`; otherwise empty and free to type).
+
+## 1.33.0 — 2026-10-21
+
+### Added: Probelauf, "as for a real person" (part 4, the CRM person; read only)
+
+Besides the made-up test person the dry run can copy a real one: **Wie bei einer echten Person** finds her in the CRM
+(`GET landkarten/{id}/probelauf/persons?q=…`, at least two characters) and copies what every addon that knows her says and that
+the user may read (`?like=…`): tags and traits (status, custom fields), the access she holds, the automations she has been through, and whether she asked not
+to be written to. The copy fills the form of the test person and stays editable; the way is planned from the form. Read only:
+nothing about her is changed, sent or saved, and no name or address is logged. Each addon decides with its own right (what the user may not read from one is
+left out, the rest still comes). The "has unsubscribed" flag silences marketing mails from the start of her way. Only offered when an addon
+that knows real people is installed (brand-context 1.25; LeadHub, entitlements and automations register themselves).
+
+### Added: Probelauf account and pages (part 5)
+
+Two more views of the test person's way. **Account** lists what she was given (access with its day) and, for each course she got into,
+its lessons with the day each one opens (the courses addon works that out with its drip schedule on an enrollment that exists only
+in memory). **Seiten** lists the pages on her way (title, address, day); a page that is a step of a funnel hands the person on into the
+funnel. The pages are listed, not rendered: a preview would be a request to the page (counted by whatever counts visits there) or a
+preview pass written to the token store, and the dry run does neither. A page entry now answers the dry run (`EntryMapObjects`:
+a live page is a page line, a draft is a 404, a missing one is unknown).
+
+### Added: Probelauf, the test person's conditions (part 4: tags, access, purchase, unsubscribe, fast forward, why)
+
+The test person can be described: her **tags** (`contact.tags`, what a condition reads), the **access** she holds and the
+automations she has **already been through**; her way is planned again. In the mailbox the operator lets her do something
+after a mail: **buy** a product of the map (handed to the product, which hands its access on), **click** a link, or
+**unsubscribe** (marketing mails after it do not go out). **Fast forward** ("Stand nach Tag n") shows where she stands on
+a day (mails received, access, purchases). **Why?** under a line lists what it was reached through and what was decided.
+The person lives in the request and nowhere else: nothing about her is stored and no real person is read (copying one from the CRM is the next entry). The mail is written for the same person the way was planned for. Needs brand-context 1.24.
+
+## 1.32.0 — 2026-10-21
+
+### Added: Probelauf mailbox (part 3: the mails the test person gets)
+
+Next to the timeline the test person has a **Postfach**: every mail that goes out on her way, in order, and the one she
+opens, written for her by the owning addon (`GET landkarten/{id}/probelauf/mail?start=…&entry=eN`). The mail is looked at,
+not delivered: the registry makes it safe (no script, no remote image, no live link, see brand-context 1.23) and the page
+shows it in an `<iframe sandbox="">` with a policy that allows nothing but inline styles and data images. Its links are listed
+as text and lead nowhere; images are switched off and counted. The entry is named by its place in the way the server plans
+itself, never by what the client says, and only a mail the user may see is written. Tested: sanitising, rights, 404/422, no writes.
+Shown in a real browser with a hostile mail: zero requests with the policy and sandbox, six without them (image, script,
+stylesheet, fetch, frame, click). Mails of lead magnets have no preview yet ("no preview in the dry run yet").
+
+## 1.31.0 — 2026-10-21
+
+### Added: Probelauf with a test person (part 2: the way by day)
+
+The Probelauf tab has a second view: **Testperson**. Pick a start (a lead magnet asked for, a product bought, or a
+card that begins a way) and see the one way she walks, every step in the order it happens under the day it falls on
+(Tag 0, Tag 2, ...). A known person answers every condition, so there is no fork: the automations decide with the
+engine's own pure parts and say which way she took and why. `GET landkarten/{id}/probelauf?person=test&start=type:id:event`
+answers only starts the map offers (`starts` in the answer; anything else is a 422). Still a simulation: nothing is
+sent, started or written (tested with a query log, also from a product start). Needs brand-context 1.22.
+
+## 1.30.0 — 2026-10-21
+
+### Added: "Probelauf", the dry run of a Landkarte (part 1: the tree of every way)
+
+A second view next to the map: **Probelauf** shows the tree of every way through the Landkarte, planned by
+brand-context's `Simulator` from what the owning addons say they would do (automations: their mails, waits, forks
+at branch, filter and switch, calls to other automations). After every mail a fork opens (opened, clicked, bought,
+nothing); ways that lead to the same place are merged, the tree is capped ("n more ways") and cards no way reaches
+are named. A simulation: nothing is sent, started or written (`GET landkarten/{id}/probelauf` reads only, tested
+with a query log and `Mail`, `Queue` and `Event` fakes). Each addon decides with its own right what the signed-in
+user may see of it; the rest is named, not shown. Cards of addons that cannot say what they do show "Wirkung
+unbekannt". Needs brand-context 1.21; with an older one the tab does not appear. German and English wording.
+
+## 1.29.0 — 2026-10-21
+
+### Added: richer details in a Landkarte card's panel
+
+The panel asks the owning addon for more (a page's title, address and status; a course's lessons; an
+automation's mails; price and sales) through a new `landkarten/{id}/details` endpoint, once per card
+and period when the panel opens, never for the whole map. The endpoint only answers for objects that lie on
+that map, and each owning addon says with its own right who may read (`detailsAllowed()`): without it the panel
+shows the title and a hint. A draft page needs the right to see its collection. Needs statamic-brand-context
+1.20 (`details()` and `detailsAllowed()`), and `composer.json` requires `^1.20`. Pages show no picture: Statamic keeps
+none, and a screenshot per opened panel would need a headless browser.
+
+## 1.28.0 — 2026-10-20
+
+### Added: move cards and draw real connections on the Landkarte, no edit mode
+
+- **Cards move freely** (to another phase, to another place) and the position saves itself, one request at a time, against the map's `version`. A tab that went stale gets a clear message with a reload button instead of overwriting the newer picture.
+- **Drag a line from a card's handle to another card** to set the real connection in the addon that owns it. Only pairs an addon offers are dockable (needs brand-context with `ProvidesMapConnections`; on 1.18 the handles are simply absent). A Statamic confirmation states the consequence in plain words, a toast offers "Undo", and a solid line's panel offers "Release connection". Notes drawn by hand stay possible and are dashed; waits are dotted.
+- New routes `POST funnels/landkarten/{id}/connections/preview` and `…/connections` (403 without the owning addon's permission for source and target, 409 on a stale version or when the field changed since the preview, 422 on a refusal in the preview).
+- **Compare and set.** The preview hands out the `before` the user confirms; the write sends it back as `expected_before`, and a field that changed in the meantime (another tab or user) is a 409 "Das hat sich inzwischen geändert …", nothing written, the map reloads. An undo of a release carries `restore` from the server and back, so exactly what was removed comes back.
+- "Release connection" is offered only when the provider that read the line is the owner of the rule for the pair (`owner_type`); a `triggers` line another addon read gets none.
+- Audit of connects/releases is written by brand-context (user id only, table `map_connection_audits`): run `php artisan migrate` after updating brand-context. Needs brand-context >= 1.19.
+- The confirmation is Statamic's own modal, centred and as one card. A note's word sits on a dashed chip beside its line, a line to something gone is a short stub with a cross (the panel says why), and lines arriving on one side of a card take turns instead of piling up.
+
+### Changed
+
+- **Landkarte cards show no second, truncated chip.** An object's `detail` text (for example the newsletter's description) now appears only in the side panel, in normal type instead of monospace.
+- **One frame for a dead reference.** Every dead card is red and dashed, whether it is a typo'd reference or a product that was lost. Before, the product had a solid red frame.
+
+## 1.27.0 — 2026-10-19
+
+### Changed: the Landkarte in the Control Panel's own look
+
+Feedback on 1.26: too much of its own, too loud. It now uses what the Control Panel has.
+
+- **One navigation entry, "Funnels"**, with two children: "Landkarten" (weeks) and "Kassen & Besucherwege" (one visit, minutes). The split across "Marketing" and "Verkauf" is gone, and so is the script that drew a line of text under each entry. What tells the two apart is the subtitle on each page.
+- **The side panel is a Statamic stack**, the component entries open in. It no longer takes a column away from the board; closing it keeps the selected way lit until a click on the empty board.
+- **Neutral colours.** Phase lanes are quiet grey columns with plain header text, cards are the editors' `sa-node` with an icon, an outlined type word and a status dot. Red marks a broken reference, the Control Panel's primary colour marks the main path (thin). Light and dark follow the Control Panel's own tokens.
+- **Less on the board.** No minimap, no legend (a small "i" popover explains the lines), no problem counter (the red mark sits on the card). The name of a line shows only while the pointer is on it or when it is selected. The map opens fitted to the board.
+- **Cleaner lines.** Routed on the grid: in the gutters between phases and in the gap between two rows, never across a card, side by side where several share a channel.
+
+### Upgrading
+
+- The Landkarten moved to `/cp/funnels/landkarten` (route names `statamic-funnels.landkarten.*`, no longer under the utility); the old addresses under `/cp/utilities/funnels/maps` redirect (301). Opening a map without the funnels permission is now a 403 instead of a redirect.
+- New strings `nav_funnels`, `map_help`, `map_help_click`, `map_open_inside_funnel`, `map_open_inside_automation`; removed `nav_marketing`, `map_legend`, `map_problems`, `map_problem_jump`. Re-publish the language files if you published them.
+- No migration. `php artisan vendor:publish --tag=statamic-funnels --force` for the rebuilt bundle.
+
+## 1.26.0 — 2026-10-19
+
+### Added: the Landkarte, a canvas map across addons
+
+- **Maps** (`Marketing › Landkarten`): named maps with phase lanes left to right, cards for objects of other addons, derived and hand-drawn lines, a side panel, a legend, a minimap, hover-free selection of the whole way before and after, red broken references with a counter, and a main path to the product with paid orders.
+- **Lines are computed by the owners** (statamic-brand-context 1.18 `ProvidesMapEdges`), not stored. This addon contributes funnel to page, offer and lead magnet. Hand-drawn lines are stored in `funnel_landkarte_edges`.
+- **Drill-down**: a double click on a checkout or an automation opens its editor with a return bar ("Map X › Name", "Back to the map").
+- **Navigation split**: the funnel list and editor are now "Checkouts & visitor paths" (route icon, one line "Analyse single visits (minutes)"); the maps get their own entry under Marketing.
+
+### Changed
+
+- The 1.25 per-funnel map is gone; `{funnel}/map` redirects to the maps. The migration copies each funnel's phases into a map named after the funnel and leaves the old tables. The funnel type is labelled "Checkout" ("Kasse").
+- Requires statamic-brand-context `^1.18`.
+
+### Upgrading
+
+- Run `php artisan migrate` (four new tables) and `php artisan vendor:publish --tag=statamic-funnels --force`.
+- Lines to lead magnets, courses, offers and products appear once those addons are on their releases with edges.
+
 ## 1.25.1 — 2026-10-18
 
 ### Changed: requires `goldnead/statamic-flow-canvas` ^1.6.1

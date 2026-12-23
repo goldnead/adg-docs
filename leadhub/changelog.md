@@ -12,7 +12,42 @@ Release notes for `goldnead/statamic-leadhub`, as published with the package.
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
-## Unreleased
+## 2.19.1 — 2026-12-22
+
+### Fixed
+
+- Contact timeline: the summary of a purchase no longer names the delivery charge as something the contact bought. It stays in the details with its amount.
+- Seven Control Panel words that Statamic now translates itself ("Open", "Yes", "Description" and others) are no longer overridden by this addon.
+
+### Upgrading
+
+- The Control Panel bundle is rebuilt against Statamic 6.45.0. No migration, no new config key.
+
+## 2.19.0 — 2026-11-18
+
+### Changed
+
+- **Consent is no longer invented.** Merging two contacts hands the loser's `do_not_contact` to the winner, and `consent` stays only when both records had it; both facts are written to the `contacts_merged` timeline entry. In an import, a value in the consent column beats the checkbox for the whole file and a "no" stays a no; the checkbox only applies to new contacts and rows without a value of their own. Existing contacts never get `consent` through an import.
+- Opting out reports its result (time, removed, failed, unsupported) and writes `contact_opted_out` to the timeline. A destination that failed gets a `RemoveContactFromCrmJob` with `tries` and `failed()`; a destination without `SupportsContactRemoval` (HubSpot, webhook) stands as a failure in the timeline and the sync log, reported only on the first opt-out.
+
+### Fixed
+
+- CRM sync: the job now throws on a 429 or 5xx so `tries = 3` actually retries, and a retry skips the destinations that already have the contact. On the `sync` queue the job does not throw into the request.
+- The help text of the import's consent checkbox names its scope. The committed `resources/dist/build` was rebuilt.
+
+### Upgrading
+
+- No migration, no new config key.
+
+## 2.18.1 — 2026-11-16
+
+### Fixed
+
+- Control Panel: the detail pages and writes of contacts, follow-ups, forms, tags, custom fields, segments, companies, tasks, pipelines and scoring show the same setup screen as their listing when the addon's tables are missing, instead of a query error (HTTP 500). They carry the `brand.setup-guard` middleware of statamic-brand-context 1.27, which runs before route-model binding. On the flat-file driver nothing is checked, as before.
+
+### Upgrading
+
+- Requires statamic-brand-context 1.27 or newer. No migration, no new config key. With `route:cache`, the storage driver is read when the routes are cached.
 
 ## 2.18.0 — 2026-10-28
 

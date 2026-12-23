@@ -12,47 +12,28 @@ Release notes for `goldnead/statamic-consent`, as published with the package.
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
-## 1.8.0
+## 1.9.0 — 2026-11-30
 
-### Added: eight of the banner's values in the Control Panel
+### Changed
 
-**Settings → Addon Settings** now carries a section for this addon, with four groups:
+- `consent:prune` no longer exits 0 silently when `record.keep_days` is wrong. A value that is neither a number nor `null`, or a negative number, now prints an error, deletes nothing and exits with `FAILURE` (1). `null` (keep everything) still exits 0 with a warning. `Recorder::prune()` also deletes nothing for a negative value.
+- `consent:lookup --latest=N` must be a whole number from 1. Any other value exits with `FAILURE` (1) instead of being read as 0. When the list is cut to N entries, the command says so.
+- `consent:lookup --csv` checks every write. If the file cannot be completed (for example on a full disk), the command exits with `FAILURE` (1) and says the file must not be used as proof.
+- `consent:lookup <id>` treats a consent ID of `0` as an ID. Before, the empty check ignored it.
+- The recorder logs why a decision was not stored (reason only: no IP, no user agent, no consent ID). A missing cookie is logged at debug level, so public endpoints do not flood the log.
+- The banner config is encoded with `JSON_THROW_ON_ERROR`. If that fails (typically invalid UTF-8 in a configured text), a warning is logged and no banner script is rendered at all, instead of a broken config block.
+- The Insights integration logs at debug level when it is skipped because `statamic-insights` is missing or offers no `registerMetric()`.
 
-- **Decision:** the consent version (raising it invalidates every stored decision and shows the
-  banner to every visitor again, which is exactly what is due as soon as a non-essential service
-  is added), the validity in days, and whether Global Privacy Control is honoured.
-- **Shipped assets:** whether `&#123;&#123; consent:head }}` outputs the addon's stylesheet and script.
-  Without that script and without one of your own, no banner is shown and no decision is
-  stored.
-- **Proof of consent:** after how many days `php please consent:prune` deletes a record.
-- **Google Consent Mode v2:** whether the signals are reported and how long Google waits for the
-  update.
+### Upgrading
 
-Only the deviation is stored; everything else keeps following
-`config/statamic-consent.php`.
+- Minor, not patch: the commands now exit with the new code `FAILURE` (1) in cases where they used to exit 0. Scripts or cron jobs that alert on a non-zero exit will now see a failing `consent:prune` for an invalid `record.keep_days`, and a failing `consent:lookup` for an invalid `--latest`.
+- No migration, no new config key. The Control-Panel bundle is unchanged.
 
-**Where this ends and the global set begins.** Everything that is content and has to be
-translated — banner and dialog texts, the addresses of the privacy policy and the legal notice
-(Impressum), the lists of services and categories — stays in the `consent` global set. A global
-is the right instrument for localisable content, and two places for the same value would be
-worse than one missing place. The settings page only carries what the global set does not cover.
+## 1.8.1 — 2026-11-16
 
-Not on the page, and the group descriptions say so: `cookie.name` and `cookie.same_site`,
-because a change of name makes every stored decision unfindable without that looking like a
-reset, and because the name goes to `EncryptCookies::except()` as early as `bootAddon()`.
-`record.enabled`, because switching it on needs a migration. `record.rate_limit`, because it is
-read while the route is being registered. And `google_consent_mode.signals`, a mapping of four
-Google signals onto lists of service handles, for which this layer has no type; a text field
-that writes a mapping out and back through an invented separator is a worse editor than none.
+### Changed
 
-**New permission `manage consent settings`.** Nobody holds it at first, and until it is assigned
-to a role the section stays invisible. Existing permissions are unchanged.
-
-**Requires `goldnead/statamic-brand-context` 1.13 or newer.** Older versions show the page but
-do not apply its values reliably: on an installation with a single brand, the settings of the
-addons that registered last never reached the config, and up to 1.12 a second save of the same
-section deleted the first save's override, without a message. Anyone who set values before the
-update should check afterwards that they are still there.
+- The package download no longer contains `art/` and `MARKETPLACE.md` (`export-ignore`). No code change, no migration, no new config key.
 
 ## 1.7.0
 

@@ -12,6 +12,249 @@ Release notes for `goldnead/statamic-brand-context`, as published with the packa
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## Unreleased
+
+## 1.27.1 — 2026-11-16
+
+### Fixed: the `MailPreview` tests read the output by string, which broke on libxml 2.14 and later
+CI had been red since 28.10.2026 on three `MailPreview` tests. The runners (ubuntu-26.04) build PHP against libxml 2.15.2; local machines and the
+production container run 2.9.14. Checked by running the unchanged `MailPreview` on both: no fetch gets through on either (about 60 vectors: `src`,
+`srcset`, `lowsrc`, `background`, `url()`, `@import`, `image-set()`, escapes, `<picture>`, `<svg>`, frames, forms, raw text elements). What differs is how
+the parser reads odd markup, which the tests had pinned to 2.9:
+
+- `<scr<script>ipt>` is one inert element named `scr<script` in libxml 2.14+ (a browser reads it the same way), so the string `<script` appears in the
+  output without a script element. The test now looks at element names.
+- `<picture><source …><img src>` keeps the `img` in 2.14+, where 2.9 dropped it. The source is blocked and counted either way; the test now accepts both.
+- A style attribute whose value contains its own double quotes (`@\69mport "…"`) was never a well-formed attribute; 2.15 turns the pieces into attribute
+  names. The test now escapes the value.
+
+### Fixed: `@import"…"` without a space was not cut by the first layer (all libxml versions)
+
+`prepare()` cut `@import` only when whitespace followed it; CSS allows `@import"https://…";` and `@import'…';`. The text stayed in the prepared
+HTML. The frame's CSP (`default-src 'none'`) still blocked the fetch, so nothing loaded in the preview, but the first layer is meant to hold alone.
+It now cuts the import whatever follows the keyword.
+
+## 1.27.0 — 2026-11-16
+
+### Added: `GuardSetup` middleware (`brand.setup-guard`), the setup screen for CP detail pages
+
+A listing guards a missing table with `Setup::guard()` and shows a sentence instead of an HTTP 500. A detail route that takes its model by type
+hint (`edit(Funnel $funnel)`) never got that: `SubstituteBindings` runs the query before the method begins, and the query is what throws.
+`GuardSetup::using(Setup::class, 'Funnels', 'funnels', 'funnel_steps')` is the middleware string for such a route. It asks the addon's own
+`Setup::guard()` first, so the detail page shows the same screen as the listing and the reason still goes to the log. The package registers it
+ahead of `SubstituteBindings` in the kernel's middleware priority, which is what a route-level middleware needs to run before the binding.
+
+- On a migrated install it costs one table check and nothing else. Only when a table is missing does it act, and then, in the Control Panel, it
+  first runs what its position makes the request skip: what follows `SubstituteBindings` in the `statamic.cp` group, then the whole
+  `statamic.cp.authenticated` group (only those the route itself carries). So the login check, locale, permissions and the shared navigation are in place, a stranger gets the login
+  redirect instead of the table names, and the guard writes no log line for anonymous requests.
+- Known limit: the route's own `can:` middleware runs after the binding, so a user who may open the Control Panel but not this page sees the setup
+  screen (and the table names) on an unmigrated install, where the listing would have said 403.
+- The tables passed to `using()` are the check; the addon's `guard()` decides what the screen is. List the tables the page's query touches.
+- It renders nothing itself. The screen, its translations and the log line stay in the addon.
+- If the kernel's priority list cannot take it ahead of `SubstituteBindings` (a custom HTTP kernel), the provider reports it (and throws in `local` and `testing`).
+- A database that is down is still a 500: that is an outage, not an unfinished setup.
+- A setup class without a public static `guard()` throws `InvalidArgumentException` on the first request, not a silent pass.
+
+## 1.26.0 — 2026-10-21
+
+### Added: `PersonSources::describe()`, which sources did not speak
+
+`describe($key, $user)` returns the person and `missing`: the sources this user may not read and the ones that failed. A copy that is silent about a
+part reads as "she has no access" where the truth is "not read"; a screen can now say so. `state()` is unchanged.
+
+### Known limits of the dry run for a known person
+
+- What a purchase after a mail gives her counts for the steps of the purchase's own way (the product and what it hands on), not for the
+  steps that follow the same mail on the automation's own line, which are planned alongside it.
+- The actions chosen after a marketing mail that an earlier unsubscribe silences stay on the way as lines.
+- Two mails of one object with the same subject and no step share an action key; an action chosen for one applies to both.
+
+## 1.25.0 — 2026-10-21
+
+### Added: a real person for the dry run ("as it is for person X"), read only
+
+`Contracts\ProvidesSimPersons` and `Simulation\PersonSources` (a singleton): a place that knows part of a real person registers itself in
+`boot()`. The CRM finds her (`searchPersons()`, `identifyPerson()`) and says what it knows (`contact.tags`, `contact.status`, whether she asked
+not to be written to); the access addon says which access she holds; the automations addon which automations she has been through
+(`personFacet(identity)`). `PersonSources::search($query, $user)` and `state($key, $user)` put a `SimPerson` together in memory. Each source is
+guarded by its own right for the signed-in user (what she may not read from one addon is left out, the rest still comes), a source that fails costs
+only its own part and is logged with its name and the exception class, never with what it was asked about. Nothing is written or kept.
+A person who already asked not to be written to has her marketing mails silenced from the start of the way.
+
+## 1.24.0 — 2026-10-21
+
+### Added: what the test person does, what she was given, and why
+
+- `SimAction` (buy, click, unsubscribe) and `SimPerson::known(actions: …)`: what the operator lets the person do after a mail,
+  tied to the mail by `Simulator::mailKey($owner, $meta, $label)` (the object and its step, or its subject). A purchase is
+  handed to the product on the map (a line "buys: …" and the product's own answer), a click is a line, an unsubscribe silences
+  the effects whose `meta.marketing` is true after it (they become a "stop" line), on whatever branch they stand. Nothing is
+  bought, clicked or unsubscribed; at most 12 actions, the delay at most a year.
+- The person's state follows her along the way: an `Effect::access()` with `meta.slug` is held by what comes after it, and she
+  has "run" an automation once she is in it (`SimPerson::hasAccess()`, `hasRun()` answer for the next provider).
+- Every entry of `timeline()` carries `why`: the cards it was reached through (with the event or the connection's label) and the
+  decisions taken, oldest first, at most six. Input edges may carry a `label`.
+
+## 1.23.0 — 2026-10-21
+
+### Added: the mail of the dry run, made safe to look at
+
+- `Simulation\MailPreview::prepare($html)` takes a mail apart so that looking at it does nothing: scripts, frames, objects, event
+  attributes, `<base>`, meta refresh and every element's source are removed (a blocked image keeps its address in
+  `data-sim-src`), a link keeps its text and its address (`data-sim-href`) but points nowhere (`href="#"`), CSS is cut of `url()` and
+  `@import`, and CSS written to hide a fetch (escapes, comments in a function name, `image-set()`, `src()`) is dropped instead of
+  matched. Control characters are taken out of an address before its scheme is read. The links come back as data, the blocked
+  images as a count.
+- `MailPreview::frame($prepared)` wraps the result as a whole document with a Content-Security-Policy that allows nothing but inline
+  styles and data images, to be shown in an iframe with an empty `sandbox`.
+- `MapObjectRegistry::mailPreview($type, $id, $meta, $person)`: asks a provider's optional
+  `mailPreview(string $id, array $meta, SimPerson $person): ?array` (`subject`, `html`, `from`) and cleans whatever it hands over.
+  `Simulator::timeline()` entries now carry `owner` (`type:id`), so a screen can ask the owner of a mail for it.
+
+## 1.22.0 — 2026-10-21
+
+### Added: the dry run for one known person
+
+- `Simulator::starts($nodes, $edges)`: where a way can begin on the map (every object nothing points at, with the event
+  its provider names; an object with no entry but a connection leading on begins with `started`).
+- `Simulator::timeline($nodes, $edges, $start, $person, $user)`: what happens to one known person from one start, every
+  effect in the order it happens with the day it falls on. A known person has an answer for every condition, so there is
+  no fork after a mail and the providers decide instead of branching; what a provider cannot decide it says as
+  "effect unknown". A provider that forks anyway shows its alternatives in the one line.
+- `Effect::DECISION` (`Effect::decision($question, $answer, $children)`): the way a known person took at a question, and why.
+
+## 1.21.0 — 2026-10-21
+
+### Added: dry run ("Probelauf") planner on the map
+
+`Goldnead\BrandContext\Simulation\Simulator::tree($nodes, $edges, $person, $user)` plans the tree of every way
+through a map without doing anything: no mail, no job, no event, no write. It starts at the objects nothing
+points at, asks the owning addon what it would do, hands events on along the map's connections, adds the fork
+after every mail (opened, clicked, bought, nothing), merges alternatives that lead to the same place and caps
+the tree (400 nodes, "n more ways"). Cards no path reaches are reported in `stats.unreached`. A hand-drawn note
+and a `waits_for` line are not ways a person can take and are not followed; a call that names its receiver is
+followed even when the map does not show the receiver (`meta.off_map`); a loop of calls begins where its own
+provider says it begins and stops at the second visit.
+
+Two optional provider halves, found with `method_exists` like `details()`, so no existing provider changes:
+
+- `paths(string $id): list<SimEvent>`: where a path can begin at the object (`ProvidesMapPaths`).
+- `react(string $id, SimEvent $event, SimPerson $person, CarbonImmutable $at): list<Effect>`
+  (`ProvidesMapSimulation`), with `simulationAuthorized(string $id, $user): bool`. A provider with `react()` but
+  without `simulationAuthorized()` is refused, as with `details()`.
+
+New value objects `SimEvent`, `SimPerson` (made-up or a read-only copy of a real person's state; unknown means
+"fork at every condition"), `Effect`. `MapObjectRegistry` gained `paths()`, `react()`, `canReact()` and
+`simulationAllowed()`.
+
+## 1.20.0 — 2026-10-21
+
+### Added: optional `details()` on map providers
+
+`MapObjectRegistry::details($type, $id, $period)` asks a provider for richer panel content (facts and
+short lists, e.g. a course's lessons or an automation's mails). The provider adds a public
+`details(string $id, MapPeriod $period): ?array` without touching the interface; the registry finds it with
+`method_exists`, cleans the blocks (known kinds only, at most 12 list items, safe links) and answers null for
+providers without it, unknown ids or failures. No change for existing providers.
+
+`MapObjectRegistry::detailsAllowed($type, $id, $user)` asks the provider's optional
+`detailsAuthorized(string $id, $user): bool`. A provider that has `details()` but no
+`detailsAuthorized()` is refused, so reading details is never open by default.
+
+### Fixed: the map's period wording is translated
+
+`MapPeriod::label()` ("last 30 days") now comes from `brand-context::messages.map_period_days`, with a German
+line ("letzte 30 Tage"), instead of an untranslated JSON key.
+
+## 1.19.0 — 2026-10-20
+
+### Added: `ProvidesMapConnections`, connection rules and audit on the registry
+
+The map can now write a real connection, not only draw one. `ProvidesMapConnections` documents five
+public methods an addon adds to its existing map provider: `connectionRules()`,
+`connectionAuthorized()`, `connectionPreview()`, `connect()` and `disconnect()`, all with plain
+array signatures. The registry finds them with `method_exists`, so an addon does not reference the
+interface and keeps running against an older brand-context.
+
+`MapObjectRegistry` gains `connectionRules()` (collected per provider, a failing provider costs only
+its own rules, the first rule per from, to and kind wins), `ruleFor()`, `previewConnection()` and
+`applyConnection()` (rule, permission, preview, write, audit, and an `undo` payload). Every connect
+and disconnect is audited with who, when, what, before and after: through `statamic-activity` when
+installed, otherwise to the log. A failing audit never rolls the write back. No change for existing
+providers.
+
+`previewConnection()` now takes the user and refuses with `AuthorizationException` like the write
+does. `applyConnection()` takes the `before` the user confirmed and throws `ConnectionConflict` (a
+`DomainException`, nothing written) when the field has changed since. A disconnect may return
+`restore` (what it removed); the undo carries it back into `connect()` so the exact thing returns.
+`MapEdge` gains `ownerType` (the provider that derived it) so the map offers "release" only to the
+owner of the line. The audit keeps only the user id (no email, no name): into `statamic-activity`
+with a real `Identity` as actor, or, when that is not installed or keeps nothing, into the new
+`map_connection_audits` table (run `php artisan migrate`).
+
+**Merge order of the map stack:** brand-context (this) first, then the funnels map part 1, then the
+addons (lead-magnets, offers, automations, products, marketing), funnels last. The addons need this
+release (>= 1.19) for connections; they check `method_exists` and show no connection handles on an
+older brand-context.
+
+## 1.18.0 — 2026-10-19
+
+### Added: `ProvidesMapEdges` and `MapEdge`
+
+The map can now draw connections, not only objects. A provider that also implements
+`ProvidesMapEdges` returns the edges it can derive from its own fields (`from`, `to`, `kind`,
+`label`, `derivedFrom`, optional `dashed` and `toLabel` for a target that no longer exists).
+`MapObjectRegistry::edges()` collects them from every provider, de-duplicates by key and isolates a
+failing provider. Edges are computed, never stored. No change for existing providers.
+
+`MapObject` gains an optional last argument `problems` (list of strings): broken references the
+object itself carries, which the map shows as a red mark on the card.
+
+## 1.17.0 — 2026-10-18
+
+### Added: `ProvidesMapObjects` and `MapObjectRegistry`
+
+A shared contract so a map (the funnels map view) can point at objects in other addons without
+knowing them: `type()`, `typeLabel()`, `objects()`, `find()`, `metric()`. Value objects
+`MapObject`, `MapMetric` (value, what is counted, period), `MapPeriod`, `MapLookup`
+(found / missing / unavailable). Providers register in `boot()`; a provider that throws is
+logged and costs only its own card. No change for existing addons.
+
+## 1.16.0 — 2026-10-17
+
+### Changed: settings in the sidebar, next to the addon's own navigation
+
+Instead of one entry per addon in the "Settings" section (about 25) and a tab bar with as many tabs:
+
+- An addon with its own Control Panel navigation names it through the optional
+  `settingsNavParent()` (`[section, name]` of its `Nav::extend()` entry) and gets a sub-item
+  ("Einstellungen") under that entry. The page behind it (`?section=<namespace>`) shows only that
+  addon, without a tab bar, titled with the addon's name.
+- All other addons share one general page, "Addon-Suite": a single entry under "Settings", tabs
+  only for those addons.
+- Fallback: if the parent entry cannot be found at run time, or the user may not see it, the addon
+  appears on the general page instead. Never an addon without access.
+- The `Nav::extend()` callback is registered from `booted()`, so the addons' own entries come
+  before it.
+- `SettingsRegistry::navParent()`, `Settings\NavPlacement`. No interface break: the method is
+  documented, not declared.
+
+### Known limitation
+
+- A navigation entry the user hides through their own nav preferences also hides the settings
+  sub-item below it, and the addon is then not listed on the general page either. The settings
+  stay reachable through `?section=<namespace>`.
+
+### Upgrading
+
+- No migration, no new config key. Addons that declare `settingsNavParent()` need this version for
+  the sub-item; older versions ignore the method.
+
+### Build
+
+- CP bundle rebuilt against statamic/cms 6.36.0.
+
 ## 1.15.1 — 2026-09-25
 
 ### Docs

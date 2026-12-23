@@ -12,6 +12,257 @@ Release notes for `goldnead/statamic-lead-magnets`, as published with the packag
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## 3.23.0 — 2026-12-13
+
+### Added
+
+- A resource that delivers a file or a link can now start a mail series. Set `delivery_series` (the handle of an automation) on a `file` or `link` resource: after the delivery mail went out, once per grant, and only when the series is switched on and has never run for the address, the addon fires the new event `SeriesRequested`. The delivery mail itself is unchanged; a re-send does not start the series again; a failing series never fails the delivery.
+- With statamic-automations installed, the addon registers the trigger `lead-magnets.series.requested` ("Lead magnet: mail series may start"). The trigger node names the resource (`resource`: its handle); the payload carries `subscriber.email`, `subscriber.first_name` (from the name the reader gave, if any), the grant id and the resource, so `&#123;&#123; subscriber.email }}` works in `marketing.send_email` and the run's subject is the address (restart policy `ignore` keeps a repeated request from starting it twice).
+- `AutomationsBridge::seriesTrigger()` (the definition) and `registerSeriesTrigger()`.
+
+### Fixed
+
+- CI: the PHP 8.2 cells no longer install `laravel/pint` (every release without a security advisory needs PHP 8.3, the addon still supports 8.2; the tests do not run Pint), and the German `Access` string reads "Zugang" like Statamic's own, which `JsonTranslationsTest` requires.
+
+### Unchanged
+
+- An `access` resource still starts its series from the access it grants (`entitlements.granted`) and may replace the delivery mail. Nothing there moved.
+
+### Upgrading
+
+- No migration, no new config key, Control-Panel bundle unchanged. `SiblingBridges` takes the `AutomationsBridge` as a fourth constructor argument (resolved by the container; only a host that builds it by hand needs to pass it).
+
+## 3.22.0 — 2026-11-30
+
+Minor, because the exit code of `lead-magnets:migrate-grants` and the answers of the Control Panel revoke and reinstate actions change: a failed step now reports failure where it used to report success. Callers that relied on the old answer need to adapt.
+
+### Changed
+
+- `lead-magnets:migrate-grants` (`MigrateGrantsCommand`) counts a grant whose revocation did not go through, prints it, and ends with `FAILURE` instead of `SUCCESS`. The grant is still carried over and linked to its entitlement; only the revocation failed. New messages `console.migrate_revoke_failed` and `console.migrate_failed` (de and en).
+- Control Panel: revoke reports an error when nothing happened (no entitlement, or the revocation was refused), and a pending confirmation link is only removed after the revocation went through. Reinstate reports an error when the grant is not active afterwards; a scheduled grant counts as restored. New messages `grants.revoke_failed` and `grants.reinstate_failed` (de and en).
+- Delivery after confirmation: when the mailer throws after the token is spent and the grant is active, the error is reported and recorded on the grant as `last_hold = delivery_failed` instead of failing the confirmation (`DeliveryService::deliverOrHold()`). The same applies to a repeat request through `LeadMagnetsManager`. A successful delivery removes `last_hold` and `last_hold_at`.
+
+### Fixed
+
+- Downloads: a missing file or a link without URL answers 404 before the download is counted, so a 404 no longer uses up the grant's `max_downloads` allowance.
+- Silent failures are logged: a suppression gate without `isSuppressed()` writes a warning and the send goes out unchecked, as before (`SuppressionBridge`); a contact sync answer without an id writes a warning and writes no tags (`LeadhubBridge`).
+
+### Upgrading
+
+- No migration, no new config key, Control-Panel bundle unchanged. Minor (not patch) because the migrate command's exit code and the revoke and reinstate answers change for existing callers.
+
+## 3.21.2 — 2026-11-16
+
+### Fixed
+
+- Control Panel: the detail pages and the writes below the resources listing (edit, update, delete, grant revoke / reinstate / resend) show the setup screen when the addon's tables are missing, instead of a query error (HTTP 500).
+
+### Upgrading
+
+- Requires statamic-brand-context 1.27 or newer. No migration, no new config key.
+
+## 3.21.1 — 2026-11-04
+
+### Fixed: the confirmed page with a login link is not cached and sends no Referer
+
+When the confirmed page of an access resource carries the login link, the response now has `Cache-Control: no-store, private` and
+`Referrer-Policy: no-referrer`, like the login route itself.
+
+## 3.21.0 — 2026-11-04
+
+### Added: the confirmed page of an access resource opens the start with the reader signed in
+
+After the confirmation, the page for an access resource shows a link (`data-start`, label `lead-magnets::public.confirmed_start`) that is a
+signed, expiring login link of `goldnead/statamic-identity-contracts` to the start of the access. It goes to `access_path`, or to what the host's
+resolver answers to an optional `startUrl(mixed $subject, Resource $resource, Grant $grant): ?string` (plain URL, not part of the interface). The link is minted for the grant's own
+address only, only while the grant's access stands and the confirmation is younger than `identity-contracts.autologin.ttl_days` (14), and only for
+a reader with an account; otherwise the page is unchanged. `lead-magnets.confirmed_start_link` (default true) switches it off. The sentence
+about the mail stays.
+
+## 3.20.0 — 2026-10-23
+
+### Added: the delivery mail of an access resource logs the reader in
+
+The sign-in link of an access resource's delivery mail pointed to a page behind the login, and a reader who had just confirmed the address and
+never set a password landed on the login form. With `goldnead/statamic-identity-contracts` 1.3 or later installed (a `suggest`) and its
+`identity-contracts.autologin` switched on, the `access_url` (and any other matching internal link of the rendered delivery mail) becomes a
+signed, expiring login link for a reader who has an account. `lead-magnets.auto_login` (default true) keeps this addon out of it. Nothing
+changes without the identity package or while its auto login is off.
+
+## 3.19.0 — 2026-10-22
+
+### Added: the Probelauf can ask which freebies a map gives
+
+- `simulationFreebie($id)` on the map provider: for a lead magnet that gives access, the name of the grant (`access_product`, what a step that
+  asks "did she just unlock something" reads) and the title the reader knows it by; null for any other lead magnet. The Probelauf of a
+  funnel map offers these as "came through which freebie". Read only, no migration.
+
+## 3.18.0 — 2026-10-21
+
+### Added: the mails of a lead magnet in the Probelauf
+
+The confirmation and the delivery mail of a lead magnet have a preview in the dry run of the map (`mailPreview()` on the map provider;
+the mail effects name their kind in `meta.kind`). `DeliveryService::previewMail()` renders them like the real mail: the template the editor
+wrote, else the addon's own view; the disclosure of a coupled list, the file list and the placeholders listeners add are there. The address
+in the mail is `#`: no grant is stored, no link is signed, nothing is sent, and no suppression check or event of a send runs.
+
+## 3.17.0 — 2026-10-21
+
+### Changed: the access line of the dry run names the access
+
+The dry run's access line of an access lead magnet carries the product slug it grants (`meta.slug`), so the steps after it can ask whether
+the person holds it and the funnels map can list it in the person's account.
+
+## 3.16.0 — 2026-10-21
+
+### Added: dry run of a lead magnet (map)
+
+- A lead magnet can be simulated on the funnels map: a request starts the path, and the answer lists what it would do,
+  the confirmation mail and wait, the delivery mail, the access and the course it unlocks. Nothing is sent, queued or
+  granted. A known person with the access only gets the delivery mail again. Unpublished or missing magnets stop or
+  answer unknown. Only users with `manage lead magnets` may open it (`simulationAuthorized()`). The delivery mail
+  subject is the standard one; a subject set in an e-mail template is not shown. For an access magnet the access is
+  granted before the mail that links to it, and a mail series that is switched on and that the person has not been
+  through takes the delivery over (no delivery mail). A revoked or scheduled access, which makes the real request do
+  nothing, is not modelled.
+
+## 3.15.0 — 2026-10-21
+
+### Added: funnels map detail panel
+
+- A lead magnet card opens with the delivery type, the requests in the period (the same count the card
+  shows, now one method for both) and the target: the course an access product opens, or the file name(s).
+  A row without a source is left out. Read only. For an access lead magnet the target is the product
+  (one lookup, the slug as text if it is unknown); the course behind it is a connection in the panel,
+  and the panel computes no edges. Only users with `manage lead magnets` may open it
+  (`detailsAuthorized()`). The panel needs statamic-brand-context 1.20 (permission check); older
+  versions leave it empty.
+
+## 3.14.0 — 2026-10-20
+
+### Added: draw lead magnet -> course on the map (connections)
+
+- The map provider offers the pair lead magnet -> course (`unlocks`). Connecting writes the course's
+  product slug into the lead magnet's *Access product*; disconnecting clears it, only when it holds
+  exactly that slug. A lead magnet that is not of type access, a field already holding another product
+  and a course without a product slug are refused with a reason; nothing is ever overwritten.
+- Gated by `manage lead magnets`, the permission that guards editing a lead magnet. Duck-typed: no new
+  brand-context class is referenced, so the addon keeps working with brand-context ^1.18.
+
+### Added: the course an access lead magnet opens (map)
+
+- A lead magnet of type access draws an edge "unlocks" to the course its *Access product* opens. The
+  edge is computed from the field `access_product` and the courses addon's own product -> course edge,
+  asked through the map registry, so no dependency on `goldnead/statamic-courses` is added. A product
+  no course opens (a membership, or an installation without courses) draws no edge and raises no
+  problem. Nothing is stored.
+
+## 3.13.0 — 2026-10-19
+
+### Added: the lead magnet's page (map)
+
+- A resource has a *Page* field: the entry id of the page its sign-up form stands on. The funnels map
+  draws one edge from that page to the lead magnet, labelled "collects sign-ups". An empty field draws
+  no edge. The edge needs `goldnead/statamic-brand-context` 1.18 or newer.
+
+### Upgrading: run php artisan migrate (one nullable column)
+
+- One migration: `page_entry` on `lead_magnet_resources`, nullable. Existing resources do not change.
+
+## 3.12.0 — 2026-10-19
+
+### Added
+
+- Delivery method *Access*: a confirmed reader is granted a product (a course, material) on their
+  account instead of getting a file. The host binds `Contracts\AccessSubjectResolver` to find or create
+  the account and to give a sign-in link; the addon creates no users. Fields: product slug,
+  landing path. New placeholder `&#123;&#123; access_url }}` in the delivery template.
+- *Mail series* on a resource: the handle of an automation whose first mail replaces the delivery
+  mail for a first-time reader. Falls back to the delivery mail without the automations addon, with
+  the automation off, or for a reader who had the series (optional bridge, reads automations'
+  repository and run history). The series itself starts from its own trigger, for example
+  `entitlements.granted` on the product.
+- Event `DeliveryVariables`: add placeholders to the confirmation and delivery mails from a
+  listener, no subclass of `DeliveryService` needed.
+- A request notice: `notifications.webhook_url` posts every request to a Discord-compatible webhook.
+- A signed download link of an access resource answers 404.
+
+### Upgrading
+
+- One migration (`access_product`, `access_path`, `delivery_series` on `lead_magnet_resources`, all
+  nullable). Existing resources do not change.
+- Optional: `notifications.*` and `entitlements.access_source` in the config.
+
+## 3.11.0 — 2026-10-18
+
+### Added
+
+- The address in the resource's *Access* table links to the LeadHub contact when
+  goldnead/statamic-leadhub is installed and the user may view contacts. No hard dependency; without
+  LeadHub the cell stays text. If the address now resolves to a different contact than the one the
+  access was synced to, there is no link and the row says so.
+- Funnels map: each lead magnet is offered to the map as the object type `lead_magnet`. The card shows the title, a link to the resource in the Control Panel, whether the resource is published, its delivery (file or link), and the number of requests over the period. The id is the resource handle. Needs statamic-brand-context 1.17 or newer.
+
+### Upgrading
+
+- Requires `goldnead/statamic-brand-context` `^1.17` (was `^1.13`). No migration, no new config key.
+
+## 3.10.0 — 2026-10-17
+
+### Changed
+
+- Settings: the addon now declares `settingsNavParent()` (`[section, name]` of its own Control Panel navigation entry). With statamic-brand-context 1.16 or newer its settings show as the sub-item "Einstellungen" under that entry; addons without a navigation of their own share one "Addon-Suite" page under Settings. Older brand-context versions ignore the method and keep the previous layout.
+
+### Upgrading
+
+- No migration, no new config key.
+
+## 3.9.1 — 2026-10-11
+
+### A template with a leftover `&#123;&#123; … }}` is no longer sent
+
+Only plain `&#123;&#123; variable }}` placeholders are filled in. A template that kept an Antlers
+`&#123;&#123; if }}` went to the relay as it was; Brevo silently dropped such a mail on 10.10.2026, and the
+grant was still marked delivered.
+
+- After the variables are filled in, a `&#123;&#123; … }}` left in the subject or the body stops the send
+  (delivery mail and confirmation mail alike). Nothing goes to the relay and `delivered_at` stays
+  empty.
+- The error log names the resource handle, the template slug and the leftover snippet. The grant
+  carries `last_hold` = `delivery_template_unresolved` / `confirmation_template_unresolved`.
+- Values that happen to contain braces are not mistaken for a leftover. Templates without a leftover
+  render exactly as before.
+- README: delivery templates support plain variables only.
+
+## 3.9.0 — 2026-10-10
+
+### Return URL for the confirmation link
+
+`LeadMagnets::request()` accepts `return_url` in its meta: a URL signed by the application, on the
+requesting host. After the reader confirmed, the confirmation link (and the consent button) redirects
+there with a 303 instead of showing the addon's page. This is how another addon, such as
+statamic-funnels, picks the reader up again at its next step.
+
+- Not an open redirect: the value is never read from the public form, anything unsigned or on
+  another host is dropped with a log warning, and the signature and host are checked again when the
+  link is followed.
+- A lapsed confirmation or a revoked grant does not redirect.
+- A repeat request replaces the return URL; one without a return URL clears the old one.
+- New class `Support\ReturnUrl`. No migration: the URL is kept in the grant's `meta`.
+
+## 3.8.1 — 2026-10-10
+
+### Fixed: open redirect on the request form
+
+The request endpoint followed whatever the hidden `_redirect` field held, so a link or form on
+the real domain could send a reader to any other site after the opt-in (phishing under the
+brand). `_redirect` is now followed only when it is a path on this site (one leading `/`) or an
+absolute http(s) URL with this request's own scheme, host and port. Protocol-relative URLs
+(`//host`), backslash and whitespace tricks, `javascript:`/`data:` schemes, credentials in the URL
+and non-string values are refused; the reader then lands on the previous page as if no
+`_redirect` had been sent. Relative paths such as `/thanks` keep working. Sites that put a
+relative path without a leading slash (`thanks`) or another host in `_redirect` must change it.
+
 ## 3.8.0 — 2026-10-07
 
 ### One confirmation for the file and the mailing list

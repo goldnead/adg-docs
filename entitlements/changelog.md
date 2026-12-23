@@ -16,6 +16,65 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this package
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.4] — 2026-12-23
+
+### Fixed
+
+- Every grant event promises a committed row. When the caller wrote inside its own transaction, the event went out before the commit: a job queued by a listener could look for a grant that was not there yet, and a rollback left an announced grant nobody had. The events now wait for the outer commit. A listener that fails then is reported as `ListenerFailed`, and the remaining events still go out. Without a surrounding transaction nothing changes.
+
+### Upgrading
+
+- No migration, no new config key. A listener that has to run inside your own transaction no longer does.
+
+## [1.8.3] — 2026-11-30
+
+### Changed
+
+- A failure while the automation triggers or the webhook manager triggers are registered is now reported through `report()` as a `ListenerFailed`, naming the trigger, instead of a `Log::warning`.
+
+### Upgrading
+
+- No migration, no new config key. Registration failures now reach the exception handler instead of the log only. The Control Panel bundle is unchanged.
+
+## [1.8.2] — 2026-11-18
+
+### Fixed
+
+- A throwing `UsageConsumed` or `LimitReached` listener no longer costs the caller the receipt: both dispatches are caught and reported, and the receipt of a committed booking is always handed back, so it can be released.
+- The scheduled pass, `claimPending()` and `revoke()` released their claim wrongly when a listener threw: the transition stayed marked as announced for good and the batch ended. Each row is now caught on its own and the claim is released so the next run retries. `claimPending()` goes back to Pending and rethrows so a queue retry wins; `revoke()` keeps the revocation and reports. The bridges `report()` with trigger and ids instead of a bare warning.
+- `renew()` keeps a lifetime grant (no `expires_at`) unlimited and leaves a pending grant alone; NULL sorts first explicitly, so the chosen row no longer depends on the database. `enterGracePeriod()` refuses a Pending row.
+
+### Upgrading
+
+- No migration, no new config key.
+
+## [1.8.1] — 2026-11-16
+
+### Fixed
+
+- Granting on a user page after a revocation no longer does nothing silently. The row of a revoked grant offers "Restore access" in its menu (with the grant permission), and a manual grant that lands on a revoked grant answers 409 with `saved: false`, `revoked: true` and a `restore_url`, so neither the user section nor the "create grant" form reads it as a success (the section shows a hint). A failed restore has its own message. `grant()` itself still leaves a revoked grant revoked, so a retried webhook cannot undo a refund.
+- Control Panel: the entitlement detail pages (show, revoke, restore) show the setup screen when the addon's tables are missing, instead of a query error (HTTP 500).
+
+### Upgrading
+
+- Requires statamic-brand-context 1.27 or newer. No migration, no new config key.
+
+## [1.8.0] — 2026-10-21
+
+### Added
+
+- Person source for the funnel map's dry run (`entitlements`, via statamic-brand-context): the access a person holds now, from her e-mail and her Statamic user. Read only; only grants that give access now are offered; nothing is written or logged. Without person sources in brand-context nothing is registered.
+
+## [1.7.0] — 2026-10-17
+
+### Changed
+
+- Settings: the addon now declares `settingsNavParent()` (`[section, name]` of its own Control Panel navigation entry). With statamic-brand-context 1.16 or newer its settings show as the sub-item "Einstellungen" under that entry; addons without a navigation of their own share one "Addon-Suite" page under Settings. Older brand-context versions ignore the method and keep the previous layout.
+
+### Upgrading
+
+- No migration, no new config key.
+
 ## [1.6.0] — 2026-10-04
 
 Picking instead of typing. Granting no longer asks for slugs and IDs from memory.

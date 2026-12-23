@@ -12,6 +12,36 @@ Release notes for `goldnead/statamic-webhook-manager`, as published with the pac
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## 2.11.2 — 2026-11-25
+
+### Fixed
+
+- Inbound: the two throttled log lines of `ResolveInboundBrand` (`inbound_brand_defaulted`, `inbound_brand_not_found`) are written explicitly under the default brand when no brand is current. They were written before a brand was current and relied on `HasBrand` falling back to the default brand; statamic-brand-context refuses that write in multi-brand mode (`NoCurrentBrand`), which would have answered a brand-less legacy URL or an unknown brand segment with 500 instead of processing / 404. The row lands in the same brand as before; nothing changes with current brand-context releases.
+- Inbound endpoints with replay protection give the key back when the request fails after the claim (mapping error, failing action), so the sender's retry is no longer answered with `409 Duplicate request`. A successful request is still blocked as a duplicate. New `ReplayProtectionService::release()`.
+- A delivery no longer stays on `processing` forever: a throw after the HTTP call closes it as `failed` (error type `internal`, no automatic retry, `DeliveryFailedTerminally` fires), and `ProcessOutboundDeliveryJob::failed()` does the same when the queue aborts the job (timeout, worker kill).
+- Failure alerts: the throttle window starts only after an alert actually went out (a failed mail or a Slack/Discord 4xx/5xx no longer swallows the only alarm of an outage for 15 minutes), and an install with no mail recipient and no webhook URL logs a warning once per hour instead of staying silent.
+
+## 2.11.1 — 2026-11-16
+
+### Fixed
+
+- Control Panel: the detail pages of outbound webhooks, inbound endpoints, rules, templates and deliveries (edit, update, delete, toggle, show) show the same setup screen as their listing when the addon's tables are missing, instead of a query error (HTTP 500). They carry the `brand.setup-guard` middleware of statamic-brand-context 1.27, which runs before route-model binding. The configuration tables are only required under the database storage driver, as in the listings.
+
+### Upgrading
+
+- Requires statamic-brand-context 1.27 or newer. No migration, no new config key. With `route:cache`, the storage driver is read when the routes are cached.
+
+## 2.11.0 — 2026-10-17
+
+### Changed
+
+- Settings: the addon now declares `settingsNavParent()` (`[section, name]` of its own Control Panel navigation entry). With statamic-brand-context 1.16 or newer its settings show as the sub-item "Einstellungen" under that entry; addons without a navigation of their own share one "Addon-Suite" page under Settings. Older brand-context versions ignore the method and keep the previous layout.
+- The addon no longer registers its own settings sub-item under its navigation entry; statamic-brand-context 1.16 adds it. **With an older statamic-brand-context the sub-item is gone, so update that package to 1.16 or newer together with this one.**
+
+### Upgrading
+
+- No migration, no new config key. Update `goldnead/statamic-brand-context` to 1.16 or newer.
+
 ## 2.10.0 — 2026-09-24
 
 ### Upgrading

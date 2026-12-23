@@ -12,6 +12,37 @@ Release notes for `goldnead/statamic-activity`, as published with the package.
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## 1.8.0 — 2026-12-23
+
+### Fixed
+
+- `retention.anonymize_after_days` is one value for the whole installation, like `retention.days`. `activity:anonymize` works across every brand, but the Settings page stored a window per brand, and the run used the one of the brand it was started under. A brand with a short window anonymised the rows of the others too, and that cannot be undone. The field is gone from the Settings page. The page says where the value lives.
+- A window of `true` is refused by `activity:prune` and `activity:anonymize`. `ACTIVITY_RETENTION_DAYS=true` used to count as one day, so the next prune deleted everything older than that. A number so large that the cut-off date wraps into the future is refused too.
+- `null` for one type in `retention.per_event_type` keeps that type forever. `activity:prune` used to read it as zero days and deleted every row of the type.
+
+### Upgrading
+
+- **If you ever set the anonymisation window on the Settings page:** the stored value used to beat the config, now only the config counts. Compare the two before you run anything (`php artisan config:show activity.retention`), set the number you want in `ACTIVITY_ANONYMIZE_AFTER_DAYS` or in your published `config/activity.php`, then delete the stored rows: `DB::table('brand_settings')->where('namespace', 'activity')->where('key', 'retention.anonymize_after_days')->delete()`.
+- Until those rows are gone, `activity:anonymize` without options stops with an error and anonymises nothing. `--contact`, `--user`, `--anonymous-id` and `--days` work as before.
+- No migration.
+
+## 1.7.0 — 2026-11-25
+
+### Changed
+
+- **Behaviour change: a failed insert in `RecordActivityJob` now fails the job.** It used to count as done and the entry was lost without a trace. The job is retried and lands in `failed_jobs` after the last attempt. An install with a flaky database connection will now see failed jobs where it saw nothing before.
+- `ActivityRecorder` recognises a unique-key violation by SQLSTATE (`23000`, `23505`) instead of by the error text, so it works on SQL Server and with localised messages. Other integrity errors (foreign key, NOT NULL) are thrown instead of being taken for a duplicate.
+
+### Fixed
+
+- `activity:anonymize --contact`, `--user` and `--anonymous-id` no longer narrow the run to rows older than `retention.anonymize_after_days`. A targeted erasure now covers every row of the person; before, fresh rows stayed identifiable while the command reported success. The configured window is only the default of the plain age run.
+- `activity:anonymize --days` must be a whole number of at least 1 (and the configured window is validated the same way); otherwise the command exits with an error and writes nothing. Before, `0` or a non-number meant a window of zero days, which anonymised every row of every brand. The command also reports the rows it actually rewrote.
+- Silent failures now leave a trace: the sanitizer logs a warning when a payload cannot be encoded or is truncated for size (error text and size, no content), and the recorder logs when a unique violation has no visible duplicate (with `event_id` and `dedupe_key`).
+
+### Upgrading
+
+- No migration, no new config key. A cron job that calls `activity:anonymize --contact=…` with `retention.anonymize_after_days` set now anonymises all rows of that person. A call with an invalid `--days` now aborts.
+
 ## 1.6.0 — 2026-10-18
 
 ### Changed

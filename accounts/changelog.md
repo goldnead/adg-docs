@@ -12,6 +12,103 @@ Release notes for `goldnead/statamic-accounts`, as published with the package.
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## 0.6.0 — 2026-11-30
+
+Minor because `accounts:purge` has a new exit code (`FAILURE` when a deletion throws).
+
+### Fixed
+
+- Deletion request: if the "deletion scheduled" mail cannot be sent, the request is removed again and the error reaches the caller. Before, the open request stayed and a retry returned it without a mail, so the person never got the withdraw link.
+- Deletion purge: a failing mail, event listener or ledger entry after the commit no longer aborts the run with a misleading "stays scheduled" log. Each step is logged as an error on its own; the account is deleted and the request completed.
+- Email change: a failing notice to the old address after a confirmed change no longer ends in an error page and no longer swallows the `EmailChanged` event. It is logged as an error.
+- `accounts:purge` counts the deletions that threw and keeps going with the rest. When some failed, it prints how many did not go (`purged` and the new `purge_failed` message) and exits with `FAILURE`. Before, it exited with `SUCCESS` and only logged the errors.
+- Resending the verification mail to an address that is already confirmed shows "already confirmed" as an error. Before, it showed "verification sent" and sent nothing.
+- Withdrawing a deletion or an email change that is no longer open shows an error ("There is nothing to withdraw."), not a success message.
+- A confirmed deletion or email change that comes back after its confirmation window has expired shows an error ("The confirmation has expired. Start the action again.") instead of landing silently on the page.
+- The wiring page logs a warning when it cannot read the core mail list, the automation count or the webhook count. The page still shows them as unknown or empty, as before.
+
+### Upgrading
+
+- No migration, no new config key, Control-Panel bundle unchanged. Three new translation keys in `lang/de` and `lang/en`: `confirmation_expired`, `nothing_to_withdraw`, `purge_failed`.
+- Exit code: `accounts:purge` now returns `FAILURE` when a deletion throws. If a scheduler or monitor treats a non-zero exit as an alert, it will alert on those runs.
+
+## 0.5.1 — 2026-10-17
+
+### Changed
+
+- Settings: the addon now declares `settingsNavParent()` (`[section, name]` of its own Control Panel navigation entry). With statamic-brand-context 1.16 or newer its settings show as the sub-item "Einstellungen" under that entry; addons without a navigation of their own share one "Addon-Suite" page under Settings. Older brand-context versions ignore the method and keep the previous layout.
+
+### Upgrading
+
+- No migration, no new config key.
+
+## 0.5.0 — 2026-10-08
+
+Found while walking through account deletion on adriangoldner.com: buyers who sign in by link
+could not confirm, and the subscription blocker spoke in handles.
+
+### Added
+
+- **A code instead of the password.** The confirmation page offers "send a code by email
+  instead" to an account that has a password (`?by=code`, `statamic.accounts.confirm.code`),
+  with a way back. Accounts created for a buyer carry a placeholder password nobody knows;
+  core would only ask for that. Core's confirmation accepts the mailed code from any
+  account and still checks it.
+
+### Fixed
+
+- **The subscription blocker names the product.** It showed the handle
+  (`offer:choiraccelerator-raten`); it now asks payments' catalogue for the name
+  (also for offers) and keeps the handle only when there is none.
+- **The portal address in the "deletion blocked" mail is a link** (it was plain text).
+
+## 0.4.0 — 2026-10-07
+
+Deleting an account on adriangoldner.com still left certificates, coaching rooms, the inbox,
+seats and funnel visits behind, asked for the same click twice, and confirmed on a page in
+Control Panel style.
+
+### Added
+
+- **certificates**: export and erasure of the certificates issued to the user, PDFs included.
+- **clientrooms**: export and erasure of the rooms held for the address or owned by the user,
+  with sittings, tasks, answers and documents. Deleted through the room model when installed,
+  so the asset files go too.
+- **inbox**: export and erasure of the conversations with the address, their mails and
+  attachment files (Statamic's copy only; the mail server is not touched).
+- **offers**: export and erasure of seats held by the address. A pool the person bought is
+  deleted when nobody else is seated in it, otherwise kept for the others without the buyer's
+  name and address and with a new management link.
+- **funnels**: export and erasure of visits under the address, their steps and funnel mails.
+- **Confirmation page in the site's look**: `statamic.accounts.confirm`
+  (`/!/statamic-accounts/confirm`), for `statamic.users.elevated_sessions_url`. Password or
+  mailed code, posting to core's own confirmation. View `accounts::confirm` extends
+  `accounts::layout`, which a site overrides.
+
+### Changed
+
+- **No second click after the confirmation.** Deleting and changing the address without an
+  elevated session used to come back to the form after confirming, and the button had to be
+  pressed again. The action now waits in the session (30 minutes) and runs once the
+  confirmation returns (`statamic.accounts.resume`), then goes where the form would have.
+- The export leaves out `manage_token` like other tokens.
+
+## 0.3.0 — 2026-10-07
+
+Deleting an account on adriangoldner.com left the newsletter subscription, the free downloads
+and the course progress behind.
+
+### Added
+
+- **marketing**: export and erasure of list subscriptions (newsletter and every other list), the
+  campaign mails sent to them with opens and clicks, and the frequency-cap log, by normalised
+  address across brands. Deleted, not unsubscribed. The suppression list stays untouched.
+- **lead-magnets**: export and erasure of the free-download grants requested with the address and
+  their download log. The access grant lead-magnets writes into entitlements goes with the
+  entitlements eraser, as before.
+- **courses**: export and erasure of enrolments, lesson progress and progress events under the
+  user id, and course team seats the person holds or owns.
+
 ## 0.2.0 — 2026-09-25
 
 Findings from the ChoirLive end-to-end check.

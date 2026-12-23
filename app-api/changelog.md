@@ -12,6 +12,36 @@ Release notes for `goldnead/statamic-app-api`, as published with the package.
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## 0.2.3 — 2026-11-30
+
+Version 0.2.2 (below) was never tagged; its changes ship with 0.2.3.
+
+### Fixed
+
+- Checkout: a cache failure while storing the idempotency record, after the payment was already created at the provider, no longer answers 500 (which invited a second payment). The checkout URL is answered and the failure is logged.
+- Tokens: a failing `TokenCreated` listener no longer turns a created token into a 500 and loses its one-time plain text. The failure is logged.
+- `app-api:prune-exports` counts only files that were really deleted; a file that could not be removed is logged.
+- Webhook manager bridge: a failed dispatch now logs the event handle plus `user_id` and `token_id`, and an installed webhook-manager whose binding is missing is reported with a warning instead of silently sending nothing.
+- Control Panel overview: the column header "State" is now "Status" (the German key "State" is gone from `lang/de.json`); the bundle in `dist/` is rebuilt.
+
+### Changed
+
+- Requires `laravel/sanctum` `^4.3` (was `^4.0`): session login fails on Sanctum 4.0 to 4.2. A host on an older Sanctum has to update it first.
+
+### Upgrading
+
+- No migration, no new config key. Update `laravel/sanctum` to 4.3 or newer before or together with this release.
+
+## 0.2.2 — 2026-10-17
+
+### Changed
+
+- Settings: the addon now declares `settingsNavParent()` (`[section, name]` of its own Control Panel navigation entry). With statamic-brand-context 1.16 or newer its settings show as the sub-item "Einstellungen" under that entry; addons without a navigation of their own share one "Addon-Suite" page under Settings. Older brand-context versions ignore the method and keep the previous layout.
+
+### Upgrading
+
+- No migration, no new config key.
+
 ## 0.2.1 — 2026-09-26
 
 ### Fixed

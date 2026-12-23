@@ -14,6 +14,55 @@ Cross-version upgrade notes for the whole suite are in
 
 All notable changes to this addon are documented here.
 
+## 1.7.2 — 2026-12-22
+
+### Fixed
+
+- "Revenue by product" no longer lists delivery charges as a product.
+- "Revenue by product" and "Upsells" count the quantity and the discount of a line. Three shirts at 20 € counted as 20 €, and a voucher was not deducted.
+
+### Upgrading
+
+- The Control Panel bundle is rebuilt against Statamic 6.45.0. No migration, no new config key. Figures for orders with a quantity above one or a voucher change, also for past periods.
+
+## 1.7.1 — 2026-11-25
+
+### Fixed
+
+- Revenue page: when the gross revenue metric (`payments.revenue_gross`) throws, the page answers `503` with a notice instead of showing gross, net and refunds as 0 and the "no paid order yet" empty state. A missing metric (payments not installed) and a store with no sales behave as before.
+- Revenue page: a configured currency is normalised with `strtoupper`.
+- Failures are no longer silent: `RevenueController::currencies()`, `MetricReader`, `ReportReader` and `AgreementReader` log the exception class and the metric or report handle (an unreadable agreement date is logged, the result stays `null`).
+- Rybbit: after a failed request the client does not call Rybbit again for 60 seconds within the same request cycle and logs the failure once. Failures are still not cached.
+
+### Upgrading
+
+- No migration, no new config key. The Control Panel bundle is unchanged.
+
+## 1.7.0 — 2026-10-21
+
+### Added
+
+- Search Console: a new screen under Insights that shows clicks, impressions, click-through rate and average position for the last 7 and 28 days, each against the period before, a chart per day and the top queries and top pages of the last 28 days. It reads one JSON snapshot (format version 1, documented in the README) that another job writes; the addon never calls Google and holds no Google credentials.
+- Config `statamic-insights.search_console.snapshot` (env `STATAMIC_INSIGHTS_SEARCH_CONSOLE_SNAPSHOT`, default `storage/app/insights/search-console.json`).
+- German and English strings for the new screen.
+
+### Changed
+
+- The Control Panel bundle is rebuilt for the new screen.
+
+### Upgrading
+
+- No migration. Without the snapshot file the new navigation entry does not appear and nothing else changes.
+## 1.6.0 — 2026-10-17
+
+### Changed
+
+- Settings: the addon now declares `settingsNavParent()` (`[section, name]` of its own Control Panel navigation entry). With statamic-brand-context 1.16 or newer its settings show as the sub-item "Einstellungen" under that entry; addons without a navigation of their own share one "Addon-Suite" page under Settings. Older brand-context versions ignore the method and keep the previous layout.
+
+### Upgrading
+
+- No migration, no new config key.
+
 ## 1.5.0 — 2026-09-23
 
 ### Upgrading

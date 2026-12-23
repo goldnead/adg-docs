@@ -14,28 +14,36 @@ Cross-version upgrade notes for the whole suite are in
 
 All notable changes to `statamic-toc` will be documented in this file.
 
-## 2026-09-07 v2.3.0
+## 2026-11-30 v2.3.1
 
-### Settings in the Control Panel
+### Fixed
 
-The five defaults of the `&#123;&#123; toc }}` tag — field, first level, number of levels, last level and
-flat list — are available under **Settings → Addon Settings** as soon as
-`goldnead/statamic-brand-context` (1.13 or newer) is installed alongside. Until now this was
-only possible through `config/statamic-toc.php`. Every value can still be overridden on the tag
-individually; what is set here is the default for everywhere else. New permission:
-`manage toc settings`; nobody holds it at first, and until it is assigned to a role the section
-stays invisible.
+- Headings carrying a `data-id`, `data-heading-id` or `hx-id` attribute get an anchor again. Only a real `id` attribute with a non-empty value counts as an existing id.
+- `exclude` matches umlaut titles case-insensitively, so `exclude="über"` hits "Über uns". Regex excludes get the `u` modifier unless they already have it.
+- Calling `build()` twice on the same parser instance no longer doubles the list.
+- A heading inside an HTML comment, `<script>` (JSON-LD) or `<style>` no longer shifts the anchors of every later heading: the injector skips them, as the extractor does. The scan walks tag by tag, so an unclosed `<script>`/`<style>`/comment swallows the rest as libxml does, and a `<!--` or `<script>` inside an attribute value starts nothing. A blank `id` (`id=""`, `id=" "`, bare `id`) is replaced instead of duplicated, ids are read as attributes (`title="my id=foo"` is no id), and a heading/anchor count mismatch is logged as a warning.
+- An explicit anchor id with quotes or `&` is escaped when written into the heading tag.
+- A regex `exclude` that cannot run (PCRE error) is logged as a warning instead of silently doing nothing.
+- A PCRE failure during id injection is logged as a warning, and the rendered HTML is returned unchanged instead of failing silently.
+- The anchor registry is request-scoped instead of a singleton, so under Octane or a queue worker its cache no longer outlives the request and grows without bound.
 
-**Why the boundary is at 1.13.** Older versions show the page but do not apply its values
-reliably: on an installation with a single brand, the settings of the addons that registered
-last were never written onto the config — after a reload the page showed the stored value while
-what got read was the package default. On top of that, up to 1.12 a second save of the same
-section deleted the first save's override, without a message. Anyone who set values before this
-update should check afterwards that they are still there.
+### Upgrading
 
-**No new required dependency.** `statamic-brand-context` requires Statamic 6; this addon still
-runs on Statamic 5 as well. Without that neighbour nothing registers, and everything stays as it
-was. If you want the screen, install it alongside:
+- Keine Migration, kein neuer Config-Schlüssel. Nur Überschriften, die vorher falsch oder gar keinen Anker bekamen, verhalten sich anders.
+
+## 2026-09-15 v2.3.0
+
+### Einstellungen im Control Panel
+
+Die fünf Vorgaben des `&#123;&#123; toc }}`-Tags — Feld, erste Ebene, Anzahl der Ebenen, letzte Ebene und
+flache Liste — stehen unter **Einstellungen → Addon-Einstellungen**, sobald
+`goldnead/statamic-brand-context` (ab 1.12) danebenliegt. Bisher ging das nur über
+`config/statamic-toc.php`. Jeder Wert bleibt am Tag einzeln überschreibbar; was hier steht, ist
+die Vorgabe für alle übrigen Stellen. Neues Recht: `manage toc settings`.
+
+**Keine neue Pflicht-Abhängigkeit.** `statamic-brand-context` verlangt Statamic 6, dieses Addon
+läuft weiter auch auf Statamic 5. Ohne den Nachbarn meldet sich nichts an, und alles bleibt, wie
+es war. Wer den Bildschirm will, installiert ihn dazu:
 `composer require goldnead/statamic-brand-context`.
 
 ## 2026-08-09 v2.2.0

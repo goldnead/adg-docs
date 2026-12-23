@@ -12,6 +12,37 @@ Release notes for `goldnead/statamic-assessments`, as published with the package
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## 0.3.4 — 2026-11-25
+
+### Fixed
+
+- **CSV export puts every answer under its own question.** The header came from the current questions while the cells came from the snapshot taken at submission, both by position, so reordering, inserting or deleting a question after answers had arrived shifted answers under the wrong column. There is now one column per question text (duplicate texts become "Text (2)"); questions that no longer exist get a column of their own at the end.
+- A failed hand-over to LeadHub is reported with `report()` and still logged with the response id (no address); the answer stays saved and nothing is retried, so no event is sent twice. With the switch on but LeadHub missing or without `ingest()`, one info-level line per process says so.
+
+### Upgrading
+
+- The export layout changes only if questions were changed after answers came in (extra columns at the end, empty cells). Scripts that read the file by position should read by header. No migration, no new config key.
+
+## 0.3.3 — 2026-11-16
+
+### Fixed
+
+- Control Panel: the detail pages (edit, update, delete, responses, export) show the same setup screen as the listing when the addon's tables are missing, instead of a query error (HTTP 500). They carry the `brand.setup-guard` middleware of statamic-brand-context 1.27, which runs before route-model binding.
+
+### Upgrading
+
+- Requires statamic-brand-context 1.27 or newer. No migration, no new config key.
+
+## 0.3.2 — 2026-10-17
+
+### Changed
+
+- Settings: the addon now declares `settingsNavParent()` (`[section, name]` of its own Control Panel navigation entry). With statamic-brand-context 1.16 or newer its settings show as the sub-item "Einstellungen" under that entry; addons without a navigation of their own share one "Addon-Suite" page under Settings. Older brand-context versions ignore the method and keep the previous layout.
+
+### Upgrading
+
+- No migration, no new config key.
+
 ## 0.3.1 — 2026-09-25
 
 ### Fixed

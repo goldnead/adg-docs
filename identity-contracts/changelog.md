@@ -12,20 +12,61 @@ Release notes for `goldnead/statamic-identity-contracts`, as published with the 
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
-## 1.2.1 — 2026-09-07
+## 1.4.0 — 2026-11-30
 
-**No code change.** Anyone running 1.2.0 gains nothing from this but an image: the Marketplace
-thumbnail under `art/marketplace/` has been added. The package itself, its contracts and its
-behaviour are byte for byte those of 1.2.0.
+Minor because the renew page answers 410 instead of 200 when no fresh auto-login link can be issued.
 
-For completeness, because the release would otherwise look groundless: the switch of the
-developer address to adriangoldner.dev, which 25 sibling repositories received in this round,
-was entered here and withdrawn again. This package is `type: library`, its service provider
-does not extend Statamic's `AddonServiceProvider`, and `statamic/cms` is listed only under
-`suggest`. It is not a Statamic addon, appears nowhere in the Control Panel, and an
-`extra.statamic` block in it claimed a membership the package explicitly does not want. For the
-same reason it gets no settings page in the Control Panel: that would be a hard Statamic
-dependency and would break the package's promise.
+### Fixed
+
+- **Renew no longer says a mail is on its way when none is sent.** When no fresh auto-login link can be issued on renew (auto-login switched off in between, a veto, a missing route), no mail goes out and the page now answers 410 with the `autologin.outdated` view, instead of the "renewed" page. The case is logged as a warning.
+- **A failed verification no longer breaks the login.** When an auto-login click logs the person in and marking the address as verified fails, the error is logged and the request still succeeds, instead of answering 500. The address stays unverified.
+- **A failed link rewrite no longer empties the mail.** When a `preg_*` call fails (backtrack limit, JIT stack), the mail goes out with its original HTML or text body and a warning is logged, instead of a blank body.
+- **Silent failure paths are logged.** Exceptions in the auto-login eligibility check (logged without the email address, the answer stays "no"), a missing Eloquent user model for file-based Statamic users (once per instance), the fallback to `auth.providers.users.model` (once per instance), and an unrecognised subject in `IdentityManager::resolve()` (a notice with the type only, never the value).
+
+### Upgrading
+
+- No migration, no new config key, no Control-Panel bundle change. The only visible response change is the renew page: it answers 410 instead of 200 when no fresh link can be issued. Check this if your own code reacts to that page.
+
+## 1.3.2 — 2026-11-16
+
+### Changed
+
+- The package download no longer contains `art/` and `MARKETPLACE.md` (`export-ignore`). No code change, no migration, no new config key.
+
+## 1.3.1 — 2026-10-23
+
+### Fixed
+
+- **Kill switch no longer breaks mails already sent.** With `autologin.enabled` off, a validly
+  signed link used to answer 404. It now redirects to `autologin.login_url` and remembers the
+  target as `url.intended`, without logging anybody in. Unsigned or foreign URLs still answer 404.
+- `rewriteHtml()` no longer rewrites `data-href`, `:href`, `@href`, `x-bind:href` and similar
+  attributes of an anchor, only a real `href` that follows whitespace.
+
+## 1.3.0 — 2026-10-23
+
+### Added
+
+- **Auto login links for mail.** A link in a mail to a page behind the login used to end on the
+  login form, with a password nobody ever told the reader. `AutoLogin` now turns such links into
+  signed, expiring links that log in exactly the recipient and redirect to the original internal
+  path. Mail-rendering addons call `rewriteHtml()` / `rewriteText()` / `linkFor()` before click
+  tracking wraps the link.
+  - Off by default (`identity-contracts.autologin.enabled`); only paths under
+    `autologin.paths` are rewritten and only they are accepted when a link is used. The target
+    is always an internal path: no scheme, host, backslash or control character.
+  - Never for users with control panel access or a super flag; optional role allowlist and host
+    veto callback.
+  - The link is bound to a keyed hash of the account's id, address, password hash and remember
+    token, so changing any of them ends every link issued earlier. Nothing is stored, so a mail
+    scanner opening the link first does not use it up.
+  - A different user already logged in is asked before the account is switched (POST with CSRF).
+    The session id is regenerated on login. The response is `no-store` with no referrer. Nothing
+    is logged. The endpoint is rate limited.
+  - An expired link shows a friendly page that offers a fresh link by mail (limited per account
+    and hour) or the login. A tampered link answers 403.
+  - Optional `verify_email`: sets `email_verified_at` on the first login through a link.
+  - Fires `AutoLoginSucceeded` (user and path, never the link).
 
 ## 1.2.0 — 2026-08-25
 

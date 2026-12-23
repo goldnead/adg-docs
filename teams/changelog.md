@@ -12,6 +12,49 @@ Release notes for `goldnead/statamic-teams`, as published with the package.
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## 0.5.1 — 2026-11-30
+
+### Fixed
+
+- Creating a team and its owner membership run in one transaction (`TeamService`). A refused owner membership (join guard, unknown role) no longer leaves a team behind that nobody can administer.
+- `TeamCreated` is now dispatched inside that transaction, before the commit, not after it. A listener that acts on `TeamCreated` runs before the team is committed, and a rollback does not undo what it already did.
+- Team mails: one send per recipient. A refused address no longer stops the mails to the recipients after it; each failure is logged with the recipient.
+- Control Panel "install mail templates": when nothing can be written (email templates addon missing, integration switched off, or the collection manager missing) the page shows an error with a new message instead of a success toast reading "0 mail templates written".
+- `teams:import` prints the JSON parse error when the file is not valid JSON.
+- Logs a warning instead of dropping silently: webhook-manager not bound yet on a pass, no webhook trigger registered for a team event (the event is not forwarded), a table the Wiring page counts from is missing.
+
+### Upgrading
+
+- No migration, no new config key, Control Panel bundle unchanged. Patch: no API changes; the one behaviour change is the dispatch timing of `TeamCreated` described above.
+
+## 0.5.0 — 2026-11-15
+
+### Added: more than one role per member
+
+- A member can hold **additional roles** next to the main role (`team_members.role`, unchanged), and **own permissions** that no role carries. `Teams::can()` and every permission check of the addon ask for the union of main role, additional roles and own permissions. Without any of them nothing changes.
+- API: `Teams::addRole()`, `removeRole()`, `grantPermission()`, `revokePermission()`, `rolesOf()`, `permissionsOf()` (effective), `ownPermissionsOf()`. Same rules as `changeRole()`: `change roles`, nobody hands out more than they hold (additional roles and own permissions count as held), no changes to one's own access unless owner, an owner's access by an owner. The owner role is never an additional role, `*` is never an own permission. Per team: an additional role in team A does nothing in team B.
+- Four events, in the event catalog and so in the automations, webhook and activity bridges: `teams.member.role_added`, `teams.member.role_removed`, `teams.member.permission_granted`, `teams.member.permission_revoked`.
+- A role held as an additional role counts as in use: `role_in_use` counts it under `members`, and deleting a role with a role to move to moves additional holders too (a holder who already has the target just loses the row). Those moves fire no `role_added` and `role_removed` events.
+- A member who leaves or is removed loses their additional roles and own permissions.
+- Migration `2026_11_15_000001_create_team_member_roles_and_permissions_tables` (`team_member_roles`, `team_member_permissions`, unique per team, user and role or permission; `down()` drops both).
+- No Control Panel screen: the facade is the interface for now.
+
+### Upgrading
+
+- Run `php artisan migrate` (the migration loads automatically, nothing to publish).
+- Packages that require `^0.4` do not accept 0.5.0 (Composer treats a 0.x minor as breaking): widen the constraint to `^0.4 || ^0.5` after checking.
+- Code that read `Membership::role` as "everything the member may do" is unchanged in meaning; use `Teams::rolesOf()` or `Teams::permissionsOf()` where the additional roles matter.
+
+## 0.4.2 — 2026-10-17
+
+### Changed
+
+- Settings: the addon now declares `settingsNavParent()` (`[section, name]` of its own Control Panel navigation entry). With statamic-brand-context 1.16 or newer its settings show as the sub-item "Einstellungen" under that entry; addons without a navigation of their own share one "Addon-Suite" page under Settings. Older brand-context versions ignore the method and keep the previous layout.
+
+### Upgrading
+
+- No migration, no new config key.
+
 ## 0.4.1 — 2026-10-15
 
 ### Fixed

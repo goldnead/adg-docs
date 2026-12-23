@@ -12,7 +12,45 @@ Release notes for `goldnead/statamic-marketing`, as published with the package.
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
-## Unreleased
+## 2.43.0 - 2026-12-08
+
+### Added
+
+- Public weekly issues for a site's own pages. `Services\PublicIssues` returns the sent campaigns that carry an issue number (`Campaign::$issueNumber`, new nullable column `issue_number`) and were sent at least `marketing.issues.public_after_days` full days ago (env `MARKETING_ISSUES_PUBLIC_AFTER_DAYS`, default `null` = nothing public). The text is the campaign content alone, rendered with the archive's neutral variables and cleaned of unsubscribe and preference links, tracking pixels and active markup (`Support\PublicIssueHtml`). No route is registered. See README, "Weekly issues on the open web".
+
+### Upgrading
+
+- One migration (`add_issue_number_to_marketing_campaigns_table`, a nullable column). Every existing campaign keeps no issue number and the feature stays off until `public_after_days` is set, so nothing is published by the update.
+
+## 2.42.0 - 2026-11-18
+
+### Added
+
+- `sending.transport_attempts` (default 3, env `MARKETING_TRANSPORT_ATTEMPTS`) and `sending.transport_backoff_minutes` (default `[1, 5, 15]`): a message whose transport refused it (a refused connection, a rate limit) goes back to pending and is tried again with a backoff, and fails only after the last attempt. Only `TransportExceptionInterface` is retried; a render error or any other failure still fails at once, so nothing is delivered twice. On the `sync` queue a message fails on the first attempt.
+- `sending.degraded_failure_percent` (default 5, env `MARKETING_DEGRADED_FAILURE_PERCENT`): a finished campaign with at least this share of failed messages gets `meta.delivery_degraded`, is logged with `Log::error` instead of a warning, and `CampaignSent` carries `delivery_degraded`.
+
+### Changed
+
+- Once a message is handed to the transport it stays `sent`. The follow-up steps (status, frequency cap, `MessageSent`, finalising) are reported one by one and no longer flip it to `failed`. Finalising counts failed messages (warning in the log, `failed` and `messages` in the `CampaignSent` data).
+
+### Fixed
+
+- Unsubscribing and ESP events no longer lose anything silently. The Lettermint webhook releases its dedupe mark when processing throws, so the retry applies the unsubscribe or complaint (the log carries the `event_id`). `EspEventProcessor` reports `handled` only when a subscription or message was hit, otherwise a warning with a hashed address. After `SubscriptionService::unsubscribe()` saved, the follow-up steps are guarded one by one; the unsubscribe page always answers with success and the LeadHub opt-out runs even when the timeline or tag step fails.
+- The send job checks `do_not_contact` before sending, fail closed like `SingleSend` and `StartCampaignJob`.
+
+### Upgrading
+
+- No migration. The two retry keys are on by default (3 attempts), so a short transport outage no longer ends a campaign as failed. Set `MARKETING_TRANSPORT_ATTEMPTS=1` to keep the old behaviour.
+
+## 2.41.1 - 2026-11-16
+
+### Fixed
+
+- Control Panel: the detail pages of lists (including their subscribers), campaigns, sequences and templates show the same setup screen as their listing when the addon's tables are missing, instead of a query error (HTTP 500). They carry the `brand.setup-guard` middleware of statamic-brand-context 1.27, which runs before route-model binding. The definition tables are only required under the database storage driver, as in the listings.
+
+### Upgrading
+
+- Requires statamic-brand-context 1.27 or newer. No migration, no new config key. With `route:cache`, the storage driver is read when the routes are cached.
 
 ## 2.41.0 - 2026-10-28
 

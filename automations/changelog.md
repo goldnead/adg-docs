@@ -12,6 +12,255 @@ Release notes for `goldnead/statamic-automations`, as published with the package
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## 2.45.3 — 2026-12-10
+
+### Fixed
+
+- `send_email`: `&#123;&#123; if }}`, `&#123;&#123; else }}` and `&#123;&#123; unless }}` blocks (nested too) in a mail template are evaluated before the paths are filled in. Before, the variable inside the block was replaced and the block itself reached the recipient as raw text (`Hallo&#123;&#123; if first_name }} Ada&#123;&#123; /if }},`). A regex failure is logged instead of passing silently.
+
+## 2.45.2 — 2026-11-30
+
+### Fixed
+
+- `automations:run-due`: when the queue cannot take the job (Redis down), the claimed scheduled job goes back to `pending` and the next tick retries it. Before, it stayed `queued` for ever and the follow-up step of a series never ran. The command reports the failure and exits with 1.
+- A queued run that the queue aborts (timeout, worker kill, exception outside the runner) is closed as `failed` with the failure alert, instead of staying `running` for ever and blocking re-enrolment under the "resume" policy. Applies to `RunAutomation` and `ResumeDelayedRun` (`failed()` hook).
+- A scheduled trigger that can never fire (invalid cron expression, empty cron field, unknown frequency) writes a warning with the automation id, at most once an hour per automation, instead of silently never running. A run that ends in an unexpected exception (anything but a node failure) is also passed to `report()`, so the stack trace is not lost behind the message in the run row.
+- A node that fails while the flow carries on (`_on_error: continue`) and a node that is skipped and stops the flow now write a warning with the run id, the automation and the node key. The run itself ends as before; the log is where the continued failure becomes visible.
+
+### Changed
+
+- The Control Panel bundle is rebuilt against statamic-flow-canvas 1.6.3: the builder's autosave no longer loses the last change (it flushes on leaving, never saves in parallel, and logs a failed save). The bundle inlines that composable, so a site only gets the fix with this release.
+
+### Upgrading
+
+- No migration, no new config key. The Control Panel bundle is rebuilt (see above). `automations:run-due` now ends with exit code 1 when the queue cannot take a job; a cron monitor on that command will see it.
+
+## 2.45.1 — 2026-11-17
+
+### Fixed
+
+- Test runs with `test_mode.call_real_ai` on: each real AI call now waits at most 55 seconds, whatever the node's Timeout says (up to 900 s). A test run answers inside one web request, which PHP-FPM or nginx ends earlier, so a slow model used to hang the request. On a timeout the result shows a clear message instead of a gateway error. Queued runs keep the node's Timeout unchanged.
+- AI "Generate" node, JSON output: an `enum` member that is an object now matches a reply whose object has its keys in another order. Lists keep their order. Before, the two were compared as JSON text, so `{"b":2,"a":1}` failed against `{"a":1,"b":2}`.
+- "Fetch asset from URL": when the new file fails the final check after the asset was saved, the rollback now also takes the asset back in the repository. A new asset is deleted through Statamic (the record goes and `AssetDeleted` fires); an overwritten one is saved again from the restored files. Before, the files were restored but the saved record and the `AssetSaved` it had fired stayed.
+
+## 2.45.0 — 2026-11-16
+
+### Changed
+
+- The Control Panel is translated into German: 197 more texts in `resources/lang/de.json`. The builder components that used German texts as keys (email template picker, mail preview, key/value field, config panel, graph mutations, automation editor) now use the English source text as key, like the rest of the addon; a site that overrides one of those German keys has to follow the key. The built Control Panel bundle is rebuilt.
+
+### Fixed
+
+- Control Panel: the detail pages (automation edit, run detail, connection edit) show the same setup screen as the listing when the addon's tables are missing, instead of a query error (HTTP 500). They carry the `brand.setup-guard` middleware of statamic-brand-context 1.27, which runs before route-model binding.
+
+### Upgrading
+
+- Requires statamic-brand-context 1.27 or newer. No migration, no new config key.
+
+## 2.44.0 — 2026-10-28
+
+### Fixed: run storage grew without bound
+
+- `automations:prune` was never scheduled, so nothing was ever pruned unless someone ran it by hand. It is now on the scheduler daily at 03:15.
+- Retention stays at `runs.prune_after_days` (default 30 days); set a lower value with the new env var `STATAMIC_AUTOMATIONS_PRUNE_AFTER_DAYS`, in `config/automations.php` or on the settings screen.
+- The prune deletes node runs explicitly before the runs, instead of relying on the foreign-key cascade (SQLite may not enforce it).
+- New `runs.max_node_io_bytes` (default 65536, 0 = off): the `input` and `output` of one node run above that size are stored as a marker
+  (`_truncated`, `_original_bytes`, `_preview`) instead of in full. A "retry from this node" sees the marker for such a step.
+
+## 2.43.0 — 2026-10-22
+
+### Added: "Wo springen sie ab?", the step table in the panel of an automation on the funnels map
+
+Clicking an automation card now lists its mails in the order of the flow with what became of the people who started in the period (runs of the
+period, no test runs, each person once by `subject_key`): per mail sent, opened (a person's open or a click; opens a mail program makes by
+itself, Apple Mail Privacy Protection, are shown apart as "+n proxy only"), clicked, unsubscribed and "stopped here"; per wait (a delay and the
+newsletter-day gate between two mails are one row) how many people are in it now and when the next one is due (in the Control Panel's display
+time zone). A second block says how many started, are still waiting, finished, unsubscribed, were stopped, cancelled or failed. It reuses the
+`list` and `facts` blocks of `details()`; without a run in the period the plain list of mails stays.
+
+- Read only: nothing is written, no tracking counter moves, no mail is rendered.
+- Runs that failed with "No Recipient to act on" (a parallel trigger on a lead-magnet contact, nobody behind it) are not counted as a drop-off
+  and are named in the second block. The cause is not touched here.
+- The numbers per mail come from `Goldnead\Marketing\Services\MessageEngagement` (statamic-marketing 2.38.0), found through the container; the
+  node run names the message by `output.message_uuid`. Without that addon the table shows how many were sent and nothing about opens.
+- Refactor: the period's runs are one query helper (`periodRuns()`), shared with the card's number.
+## 2.42.0 — 2026-10-22
+
+### Added: AutomationRunFinished event
+
+Other addons learn that a run went through to its end, with its automation handle, status and the address the run is about. The event does not fire when a run fails or when it is a test run. A listener that throws is reported and does not affect the run.
+
+## 2.41.0 — 2026-10-22
+
+### Fixed: a freebie is called by its own name, in a real run and in the Probelauf
+
+- `entitlements.recent_grant` took the catalogue's name of the access first. On production the catalogue (statamic-products) calls the access
+  of the freebie "CVT im Chor" `CVT im Chor — Masterclass`, so the bridge mail said "Wie es nach „CVT im Chor — Masterclass“ weitergeht" in a real
+  run too, not only in the Probelauf. The order is now the freebie first: the title of the lead magnet behind the grant, then the lead magnet
+  found by the access it hands out (`access_product`; covers a newer grant of the newsletter opt-in that no lead magnet wrote, only for a grant
+  whose `source` is in the new `automations.entitlements.freebie_sources`, default `lead_magnet`, `lead_magnet_access`, `newsletter_optin`), then
+  the catalogue, then `automations.entitlements.title_sources`. A purchase of the same access keeps the catalogue name as before.
+- One function for both: `RecentGrantAction::titleFor($slug, $entitlementId = null)`. The run calls it with the id of the grant, the Probelauf
+  without; the Probelauf no longer assembles the name itself.
+- "Why this way": the case a switch on `&#123;&#123; nodes.x.product_slug }}` took is named by the freebie ("ging den Fall CVT im Chor") instead of
+  the slug; the same in the list of all ways. The slug stays where no name is known.
+
+## 2.40.0 — 2026-10-22
+
+### Added: the Probelauf answers "did she just unlock something?" and says its questions in names
+
+- The newsletter's welcome series asks `entitlements.recent_grant` ("Gerade etwas freigeschaltet?") and branches on `found`,
+  `product_title` and a switch on `product_slug`. A run asks the grants of the address; the dry run has no grants to ask, so the question
+  ended every way at "depends on what an earlier step delivers" and the start showed nothing. It reads the person now: the trait
+  `entitlements.recent_grant` is the name of the freebie she came through (no trait: nothing was just unlocked), the trait
+  `entitlements.recent_grant_age` how many minutes ago, which has to lie inside the step's own `within_minutes`. A step that looks up
+  another address, filters by `sources` or has a window the engine would refuse stays unknown. The title is the one a run would find without a
+  grant (`RecentGrantAction::nameFor()`: the entitlements catalogue, then `automations.entitlements.title_sources`, then the title of the lead
+  magnet whose `access_product` is that name, `automations.integrations.lead_magnets.resource_model`), so the bridge mail
+  says "Wie es nach „Das Toolkit“ weitergeht" in its subject and in its preview.
+- A real person (`SimPersonSource`) brings how she came: her newest grant that gives access now, as the two traits above (lead magnet
+  grants included: the adapter finds them like a run does). Read only; it needs the right to view entitlements, without it nothing is read.
+- "Why this way" reads `nodes.<step>.<field>` as words: the name of the awaited automation ("‚Minikurs CVT im Chor‘ bis zum Ende gelaufen"),
+  the name of the product ("die Person Zugang zu ‚Kurs‘ hat"), the unlock question, and for any other answer the step's own title instead of
+  the key (`nodes wait welcome ran to end = true`).
+- A subject that names an answer about the person (`&#123;&#123; nodes.recent.product_title }}`) shows the name in the timeline, not the placeholder.
+
+## 2.39.0 — 2026-10-21
+
+### Fixed: the Probelauf of a real series shows its mails and goes on past its questions
+
+- A `marketing.send_email` step had no mail in the Probelauf ("no preview yet"). The step's own class (marketing) is asked
+  (`mailPreview(array $config, array $person)`, found with `method_exists`); the run's tokens are resolved for the person first, a token
+  that reads what an earlier step produced (`nodes.…`) or a secret stays as it is. Whatever the other addon throws is "no preview", not a
+  failed dry run.
+- A known person's way ended at every question that reads an earlier step (`nodes.<step>.<field>`: "depends on what an earlier step
+  delivers"). Two answers are a fact about her and are read now: `entitlements.check_access` (`has_access`, from the access she holds; the
+  modes require and forbid end the way with a line that says why) and `wait_for_automation` (`ran_to_end`, from the automations she has been
+  through, which the person editor offers). Only when the step looks up her own address (`&#123;&#123; subscriber.email }}`). Every other answer (a
+  click, a recent grant, the state of a grant) stays unknown and says so.
+
+## 2.38.0 — 2026-10-21
+
+### Added: optional simulationTags() on the map provider
+
+`simulationTags(string $id)` lists the tags an automation's branches and filters ask for (`includes_tag`), unique and in order, at most 30 of them. The dry run uses it to offer those tags as a picker, so a tester can choose one instead of typing it.
+
+## 2.37.0 — 2026-10-21
+
+### Added: a person source for the dry run ("as it is for person X")
+
+`Integrations\Map\SimPersonSource` (brand-context 1.25, registered in `boot()` when the planner is there): given the identity the CRM found, it
+says which automations she has been through, read from the runs that carry her address as `subject_key` (the editor's test runs do not count).
+Read only: no write, no log line about her. Guarded by `view automations`. It finds nobody itself.
+
+### Added: the mail of a step for the dry run's mailbox
+
+`AutomationMapObjects::mailPreview()` (optional method of the map contract, brand-context 1.23) writes the mail of a
+`send_email` step as it would read for one person: the template or the step's own text, tokens resolved against the
+sample data with her traits laid over it (`EmailTemplatePreviewController::mailForConfig()`, the same resolution as the
+builder's preview). Nothing is sent or stored and no link is rewritten to a tracking address; the map registry then makes the
+HTML safe to look at. The marketing addon's send step is not rendered here. (The phpstan baseline counts the optional
+`EmailTemplates` facade call once more: 3 to 4, the same unresolved optional dependency in a fourth method.)
+
+### Added: the dry run decides for a known person
+
+With a known person (brand-context 1.22) `react()` answers every condition instead of forking: branch, filter and
+switch are decided with the engine's own pure parts (`ConditionEvaluator`, the nodes' `evaluate()`/`execute()`) on a
+context built from her traits (`contact.tags` is `['contact' => ['tags' => …]]`), and the way she took is said as a
+decision line ("took the way if the tag is set"). A parity test holds the planner against the real engine in test
+mode for five different people (mails and waits, in order, with the length of each wait). Waits carry their step in
+`meta.node`.
+
+## 2.36.0 — 2026-10-21
+
+### Added: the funnels map's dry run ("Probelauf") reads an automation
+
+`AutomationMapObjects` answers the two optional dry-run halves of the map contract (brand-context 1.21):
+`paths()` (an automation with a trigger begins a path) and `react()` (what the automation would do), guarded by
+`simulationAuthorized()` (`view automations`). The graph is only read: mails with their subject, waits, forks at a
+branch, filter and switch with the condition in words, a stop, a call to another automation handed on as an
+event, a granted access. A switched off automation stops, a step the planner does not model is an "effect unknown"
+line with the step's name, never a guess. No run row is written, no mail sent, no job or event dispatched
+(tested). German and English wording.
+
+## 2.35.0 — 2026-10-21
+
+### Added: the funnels map's detail panel lists an automation's mails
+
+`AutomationMapObjects::details()` (the optional detail method of the map contract) returns a "Mails" list: the automation's mails in step order, each with its subject (the template's subject when the step has none, a plain fallback title for a missing template), the wait since the step before ("right away", "after 2 days"; waits between two mails add up; English and German). Placeholders in a subject are worded instead of shown raw: `&#123;&#123; contact.first_name }}` becomes `{First name}` (`{Vorname}` in German), any other variable its last segment in braces (`&#123;&#123; order.total }}` becomes `{total}`), filters dropped. The marketing addon's `marketing.send_email` steps are listed too (a campaign-mode step is titled with its campaign handle). Read only: nothing is rendered and the thumbnail storage is not touched (`image` is `null`, no file lookup per mail); the template subjects of the listed mails come in one query (`whereIn` on the slugs); at most 12 entries with the rest counted.
+
+`AutomationMapObjects::detailsAuthorized()` answers the map registry's rights check (brand-context 1.20, `MapObjectRegistry::detailsAllowed()`): the details open only to a user with `view automations`, a missing user is refused. On brand-context 1.19 the panel stays empty.
+
+## 2.34.1 — 2026-10-20
+
+### Fixed: releasing a connection on a switched-on automation is refused
+
+On the funnels map, releasing a `triggers` connection (the disconnect, and with it the undo of a connect) empties the slug of the automation's "Access Granted" trigger. An empty slug there means "every access that is granted" (`FlattensEntitlements`), and a running automation takes the change at once, so the release would have started it for every grant, while the dialog said it "no longer starts" for the product. `connectionPreview()` and `disconnect()` now refuse it while the automation is switched on: "This automation is switched on. Without a product it would start on every access that is granted. Switch it off first." (German too). On a switched-off automation the release is still allowed, and the dialog now says what an empty trigger means. Connecting is unchanged.
+
+## 2.34.0 — 2026-10-20
+
+### Added: draw a product or lead magnet onto an automation on the funnels map
+
+The map provider now offers the pairs `product -> automation` and `lead_magnet -> automation` (kind `triggers`) through `connectionRules()`, `connectionAuthorized()`, `connectionPreview()`, `connect()` and `disconnect()`. Connecting writes the product or lead magnet slug into the `product_slug` of the automation's "Access Granted" trigger, the same way the editor saves it (version snapshot, version counted up, audit log line, both storage drivers). It is only written when that trigger exists exactly once and its slug is empty; a trigger that already listens to another slug, an automation with another or no trigger, or more than one trigger is refused with the reason, nothing is overwritten. Disconnecting empties the slug again, the exact reverse. English and German texts.
+
+- **The slug of a product is the access it grants**, not its handle: `masterclass-vokale-aussprache` writes `kurs-vokale-aussprache`, read from the catalogue row (`Product::grantSlugs()`). A product that grants nothing or several accesses is refused with the reason; a product the install cannot read the grants of is refused too. Disconnect recognises the slug it wrote (or the product's own handle, the older hand-written way). A lead magnet's slug stays its handle, which is what its entitlement carries. The preview names the slug, says when other products grant it too, and says when the automation is active ("applies immediately"): there is no draft stage, the change is versioned like an editor save.
+- **Permissions on both ends**: a product needs `access products utility` and a lead magnet `manage lead magnets` (the right that guards each in its own Control Panel), plus `edit automations` on the target. One does not stand in for the other.
+- **Compare and set**: connect and disconnect read the automation again right before writing and write only while the trigger's slug is still the one the preview showed, otherwise nothing is written and the refusal says so. There is no lock, so a write inside the few lines between that read and the save can still win.
+- Needs statamic-brand-context 1.19 for the map to offer connections at all; this addon calls no 1.19 symbol itself.
+
+### Added: map edge from a product that grants the slug an automation listens to
+
+An "entitlement granted" trigger that names a grant slug (say `kurs-vokale-aussprache`) now gets an edge from every product whose purchase grants that slug, not only from a product with that handle. The edge is labelled "Produkt gewährt Zugang, löst aus" and says in its derivation which product it came from. Needs statamic-products with `productsGranting()` (a release after 1.14.0, now listed under `suggest`); without it nothing changes. Nothing is stored. The products addon is asked once per grant slug and map run. Where two lines would share a key (a product whose handle is also the slug it grants), the direct "triggers" line stays and the grant line is dropped; the rule for equal keys across all other edges is unchanged (the last one wins).
+
+## 2.33.0 — 2026-10-20
+
+### Added
+
+- **Wait Until Time** node (`wait_until_time`, group Logic). Waits for a point in time from the run (`at`, any text Carbon parses, tokenable), shifted by `offset_amount` in `offset_unit` (minutes, hours or days; negative means earlier). After the point the run continues with the next node, it does not re-run this one. A point already passed continues at once with `late` = true. An unreadable or missing time fails the run. In a test run it reports `would_wait_until` and does not pause. See `docs/sequences.md`.
+- **Check Booking** node (`booking.check_booking`, group Booking, with `statamic-booking` installed). Reads the booking addon's table, the one named by `statamic-booking.table`, and ends the run in `require` or `forbid` mode when the answer is not the one required: a stop, not a failure. It matches by `email` (any case) or `external_id`, optionally by `endpoint` and `created_after`, and counts the `statuses` (default `booked,rescheduled`, so cancelled bookings do not count). It writes nothing. A missing table, or no email and no booking id, fails the run. Outputs `found`, `count` and the newest match's `status`, `scheduled_at`, `external_id` and `endpoint`. See `docs/integrations.md`.
+
+### Changed
+
+- **Call Automation** now enters the sub-automation like a trigger does. The enrollment gate of the target's trigger node decides first, and the sub-run carries the person's key (the target's `_subject_key`, or the usual paths such as `subscriber.email`). Before, sub-runs had no key, so the series opt-out, the re-entry policy and Wait for Automation did not apply to them. **Behaviour change:** a target automation with a re-entry policy other than `always` can now refuse the sub-run. The node then succeeds with `enrolled` = `false` and the `reason` (`sequence_opt_out`, `already_enrolled`, `already_running`), and no run starts. Targets on the default `always` behave as before. The output now always contains `enrolled`. In a test run the gate is not called: the sub-run is created as before 2.33.0, so a test run never cancels or refuses a person's real open runs.
+
+### Upgrading
+
+- No migration.
+
+## 2.32.2 — 2026-10-19
+
+### Fixed
+
+- The node library's tabs and kind labels (Triggers, Logic) and "Replace trigger" are translated in German ("Auslöser", "Logik"); they showed English on a German Control Panel. "Actions" already comes from Statamic.
+
+## 2.32.1 — 2026-10-19
+
+### Fixed
+
+- The map's problem messages for a dead wait, call or mail-template reference are translated (German added); they were English only.
+
+## 2.32.0 — 2026-10-19
+
+### Added: automation edges and broken references on the map
+
+The funnels map now draws the connections an automation's own steps imply: a wait for another automation (dashed), a call to one, an "entitlement granted" trigger and a grant step for a lead magnet or product that the map knows. A wait or call to an automation that does not exist still draws its edge, and the automation carries a problem saying which step points where.
+
+### Upgrading: no migration
+
+## 2.31.0 — 2026-10-19
+
+### Added: an automation can say "while somebody is inside me, hold the newsletter back"
+
+Every trigger node gets a **Pauses the newsletter** toggle (config key `_pauses_newsletter`, off by default, so nothing changes until somebody switches it on). A sender that broadcasts to a list asks two new public methods on `Automations` which of its recipients are inside such an automation:
+
+- `subjectsInPausingRuns(iterable $subjects): array` answers for many addresses at once (chunked, and no query at all when no automation carries the flag);
+- `subjectInPausingRun(string $subject): bool` is the single-address form;
+- `pausingAutomationUuids(): array` lists the flagged automations (flat-file and database alike).
+
+"Inside" is a run in `queued`, `running` or `waiting`. A run waiting for days on a delay or a course lesson counts for as long as it waits; `success`, `stopped`, `failed`, `cancelled` and test runs do not. Subjects are compared trimmed and lower-cased, like `subject_key` itself. statamic-marketing 2.34 uses this to leave those people out of a campaign; this addon only answers and does not send or skip anything itself.
+
+No migration, no new required config key. A seeder or an imported YAML sets the flag on the trigger node: `config: { _pauses_newsletter: true }`.
+
 ## 2.30.0 — 2026-10-18
 
 ### Changed: "Recent Grant" sees a lead magnet's grant on a reader without an account

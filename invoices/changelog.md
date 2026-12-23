@@ -12,6 +12,98 @@ Release notes for `goldnead/statamic-invoices`, as published with the package.
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## 2.10.0 — 2026-12-20
+
+### Added
+
+- Invoice lines inherit the catalogue tax class through offers and variant SKUs. Explicit product class settings take precedence.
+- The optional OSS table covers printed books and sheet music in Austria, Germany, Spain, France, the Netherlands and Sweden under the physical reduced class.
+- Shipping follows the net value of goods per tax treatment.
+- A reversed refund creates a numbered invoice referencing the credit note and original invoice.
+
+### Changed
+
+- Requires `goldnead/statamic-payments ^1.34`. Refunds and reversals use `refundId` exclusively for new bookings. Partial refunds without a reference remain in `invoices:pending`.
+
+### Fixed
+
+- Goods and shipping use the delivery country, including products with `digital=false` and no physical type. Digital items keep the buyer country and do not contribute to shipping when goods are present.
+- VAT ID checks use the buyer country even when goods ship to another country. A VAT ID from the country of dispatch no longer exempts an intra-community shipment.
+- Credit notes match allocated refunds by booking ID, preserve selected tax notes and round tax over the effective returned quantity. Each tax amount stays between zero and the line gross after reversals. Partial credits have their own heading.
+- Full refunds without a provider reference once again reverse the invoice automatically.
+- An unallocated final refund credits the outstanding invoice balance, including earlier unallocated partial refunds. Full refunds include zero-value items even when Payments omits them from the allocation.
+- `invoices:pending --write` retries missing reversal invoices. Reversals without a credit for the same refund ID stay pending. Historical credits with ID zero are never matched automatically.
+- Migration rollback stops before changing the schema if it would lose links, tax explanations or reviews, or violate the old unique key.
+- `invoices:held` exits with 1 when a delivery is held, stuck in `sending` or `failed_final` (a person has to act), so a cron or monitor sees it; a list of only `failed` rows (still being retried by `invoices:retry`) exits 0. Before it always exited 0.
+- `InvoiceIssued` and `CreditNoteIssued` implement `ShouldDispatchAfterCommit`: a host that calls `InvoiceWriter::forPayment()` inside its own transaction no longer fires the event (mail, webhook, listeners) before that transaction commits, and never after a rollback. Outside a transaction nothing changes.
+- An unallocated partial refund appears in `invoices:pending` and leaves a `Log::info` line, and a refund without an original invoice leaves a `Log::warning` instead of returning `null` silently.
+
+## 2.9.0 — 2026-11-18
+
+### Added
+
+- `pending.schedule` (default `false`, env `INVOICES_PENDING_SCHEDULE`): when on, `invoices:pending` runs daily at 06:30 on the host's scheduler (counting only, it never writes) and logs `Log::error` when a paid payment has no invoice. The host must run `schedule:run`.
+
+### Changed
+
+- An invoice with no buyer address now gets a delivery row in status `held` (reason `no buyer address`), so it shows up on `invoices:held` and `invoices:release` can send it once somebody has the address. Before it was missing from every list.
+- `invoices:retry` ends with a failure exit code when a retry threw, so a monitor reading the exit code notices a mail server that is down.
+
+### Fixed
+
+- A mailed invoice stays `sent` when the status update fails: the update is tried again past the model, and only if that fails too it is logged loudly (the row stays in `sending`; do not release it, the buyer has it).
+
+### Upgrading
+
+- No migration. The new config key defaults to off.
+
+## 2.8.2 — 2026-11-17
+
+### Fixed
+
+- **Service period of a subscription with a trial.** The payment taken at signup (free or `trial_amount_cent`) now states the trial (`trial_days`, from the day paid) as its service period instead of a full billing interval. The first paid cycle's invoice starts its period when the trial ends. No migration, no new config key; invoices already written are unchanged.
+
+## 2.8.1 — 2026-11-16
+
+### Changed
+
+- The package download no longer contains `art/` and `MARKETPLACE.md` (`export-ignore`). No code change, no migration, no new config key.
+
+## 2.8.0 — 2026-10-18
+
+Proposed version 2.8.0: console commands change behaviour on multi-brand hosts and gain `--brand`.
+
+### Fixed
+
+- **Console and scheduled runs saw package values, not the settings saved on the settings page.**
+  With no brand current, `invoices:pending` wrote an invoice with the package's (usually empty)
+  seller instead of the brand's saved one, and `invoices:retry`, `invoices:recheck-vat-ids` and
+  `invoices:export` read the package's delivery, tax and text settings. On a multi-brand host these
+  commands now run once per brand, on that brand's rows only, with that brand's saved settings.
+  `--brand=<handle or id>` restricts a run to one brand. A failing brand does not stop the next;
+  the exit code is the first failure. Single-brand installs are unaffected.
+- `invoices:release` sends under the invoice's own brand (an invoice with `brand_id` 0 goes with the
+  default brand), so subject and file name are that brand's saved ones.
+- Jobs queued from these commands (`invoices:export pdf --queue`) now carry the brand and see the
+  saved settings in the worker.
+
+### Changed
+
+- `invoices:export` on a multi-brand host without `--brand`: one export per brand; with `--output`
+  each brand gets its own file (`belege.csv` becomes `belege_marke-2.csv`); a CSV on standard output
+  needs `--brand`. Documents whose `brand_id` names no brand are reported and the exit code is 1.
+- `invoices:brand-check` and `invoices:held` stay cross-brand on purpose.
+- The settings page says that its values also apply to console and scheduled runs.
+
+## 2.7.1 — 2026-10-17
+
+### Fixed
+
+- **`invoices:retry` stood twice in the schedule.** The addon overrode `bootSchedule()` of
+  Statamic's `AddonServiceProvider` and also called it from `bootAddon()`, so Statamic's own boot
+  chain registered the command a second time. It now uses the `schedule()` hook only, once.
+  `delivery.retry.schedule = false` still switches it off.
+
 ## 2.7.0 — 2026-10-04
 
 Proposed version 2.7.0: a new command, new config keys and a migration, so more than a patch.

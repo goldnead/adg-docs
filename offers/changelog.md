@@ -12,6 +12,182 @@ Release notes for `goldnead/statamic-offers`, as published with the package.
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## 1.24.0 — 2026-12-23
+
+### Fixed
+
+- A coupon with one use left was reported as used up to the buyer who had just started paying with it and turned back. `CartCoupon::quote()` takes the uses the same cart already holds as its fourth argument and does not count them. The caller closes the earlier checkout before it creates the new payment.
+
+### Upgrading
+
+- No migration, no new config key.
+
+## 1.23.1 — 2026-12-22
+
+### Fixed
+
+- Offer revenue: a refund with line details (payments 1.33 or newer) comes off exactly those lines. Before, refunded postage or a refunded second product also lowered the revenue of the offer. Refunds made at the provider without line details are spread evenly as before.
+
+### Upgrading
+
+- No migration, no new config key.
+
+## 1.23.0 — 2026-12-21
+
+### Added
+
+- Shopping cart coupon scope and `CartCoupon::quote()` for catalogue lines. Pass the cart currency as the third argument. Quotes return the uppercase currency, exclude price-bound items and setup fees, and reject invalid amounts, quantities and integer overflow. Fixed discounts require matching currencies.
+- Cart coupons are claimed automatically when Payments creates a payment. Reusing the payment does not consume another use. Run the new migration before enabling cart coupons. Callers must not claim the coupon separately.
+
+### Changed
+
+- Offer coupons exclude price-bound bumps from their discount base. Requires statamic-payments ^1.34.
+
+## 1.22.0 — 2026-11-18
+
+### Changed
+
+- **A fixed-amount coupon needs a currency.** New fixed-amount coupons must carry one (Control Panel form, bulk creation and command). Existing coupons without a currency apply in `statamic-payments.currency`, so codes already handed out keep working. A price without a currency gets no fixed discount, also not on later payments (`Offers::recurringDiscountCent`). Before, a coupon without a currency skipped the check in `Coupon::apply()` and discounted every currency.
+- `Offer::remainingQuantity()`: with `quantity_limit` and without the payment tables the offer counts as sold out (0) instead of unlimited, with one error per request. Without a limit it stays null.
+- Requires statamic-payments 1.17 or newer (`Checkout::resume`).
+
+### Fixed
+
+- A coupon redemption comes back when the payment ends without money. A listener on `PaymentFailed` (once per payment: failed, expired, canceled) gives the redemption back; before, expired, failed and canceled payments used up `max_uses`. Resumed payments (`meta.resumed_from`) give nothing back and count on `paid`, as does a payment that is paid after an error. Subscription cycles never count. Without `offer_coupon_redemptions` nothing changes. If `claim()` fails, the basket logs a warning, calculates without the code from there and reports it through `couponLost()`.
+- A failing moment of an accepted offer is logged with its stack trace instead of only its message. No retry of its own: payments redelivers "paid" and the moments are idempotent.
+
+### Upgrading
+
+- No migration, no new config key.
+
+## 1.21.1 — 2026-11-16
+
+### Changed
+
+- The package download no longer contains `art/` and `MARKETPLACE.md` (`export-ignore`).
+
+### Fixed
+
+- Control Panel: the detail pages (offer edit, update, delete, QR download, seat actions; coupon update, delete, QR download) show the same setup screen as the listing when the addon's tables are missing, instead of a query error (HTTP 500).
+
+### Upgrading
+
+- Requires statamic-brand-context 1.27 or newer. No migration, no new config key.
+
+## 1.21.0 — 2026-10-21
+
+### Added
+
+- `OfferMapObjects::detailsAuthorized()`: the side panel is only opened for users with `access payments utility` (the right that shows the orders in the Control Panel), or `access offers utility` when statamic-payments is missing; no user, no panel. Needs statamic-brand-context 1.20.
+- Prices on the map are written in the locale's format (`199,00 €` in German, `€199.00` in English; symbols for EUR, USD, GBP, the code for the rest). The period wording ("letzte 30 Tage") is translated by statamic-brand-context 1.20.
+- `OfferMapObjects::details()`: the funnels map's side panel shows the offer's paid orders over the period. Price and seats are not repeated there: the header already carries them. Orders follow the counting rule of the product card in statamic-products (paid, `paid_at` in the period and not in the future, current brand, each payment once); lines with a suffix (`offer:x:raten3`) belong to the offer, a setup fee alone is no sale. It is a count, never a sum across currencies. Without the payments tables there is no block.
+
+## 1.20.0 — 2026-10-20
+
+### Added
+
+- Drawing connections on the funnels map: the content box provider can now write two pairs itself, course to box
+  (adds or removes the row in the course's `course_boxes` grid) and box to offer (sets or clears the box's `offer`,
+  only when empty). Each is refused with a plain reason if the target is already taken, needs the permission to edit
+  the entries of the collection it changes, and has a plain-language consequence (en, de). Box to product is not offered.
+  Needs `statamic-brand-context` 1.19: older versions simply offer no connections.
+  Both ends are checked: course to box needs "edit courses entries" and "edit content_boxes entries", box to
+  offer needs "edit content_boxes entries" and "access offers utility". Releasing a course row removes exactly one
+  row and hands it back, so an undo restores the same row (id, place, all fields, position), also with several rows
+  of the same box. Writes re-read the field right before saving (compare and set) and refuse with "nothing was
+  written" if it changed meanwhile.
+
+- Content boxes on the funnels map (`statamic-brand-context` 1.18): a box can be picked as a map object (type
+  `content_box`, keyed by its slug). New lines, each read from a field and never stored: course to box (the box grids
+  `course_boxes`, `lesson_boxes` and `video_hints` of a course and its lessons) and box to product (the box's `offer`,
+  through the products of that offer). A box id or offer that names nothing draws a broken line with the written text.
+  The card shows no number: a box has no counting rule of its own.
+
+### Fixed
+
+- The box lines of the funnels map load the offers of all boxes in one query instead of one per box, and no longer
+  fail when the course add-on's collections do not exist: the boxes still appear, only the course lines are missing.
+
+## 1.19.0 — 2026-10-19
+
+### Added
+
+- The offer's edges to its products on the funnels map (`statamic-brand-context` 1.18). Each offer draws a line
+  labelled "sells" to every product it names, the lead product and the others, read from the offer's own fields. A
+  product without a slug draws no line, and nothing is estimated.
+
+### Upgrading
+
+- No migration. Requires `goldnead/statamic-brand-context` ^1.18.
+
+## 1.18.0 — 2026-10-18
+
+### Added
+
+- Map provider for the funnels map (`statamic-brand-context` 1.17): an offer can be picked as a map object by its
+  handle. It shows its name, a link to the Control Panel, whether it is switched on, its own price, and the number of
+  seats accepted in the period (`claimed_at` of its seats). Without a seat pool the card shows no number.
+  Requires `goldnead/statamic-brand-context` ^1.17.
+
+## 1.17.1 — 2026-10-18
+
+### Fixed
+
+- Content boxes: a target with a backslash, whitespace or a control character is refused. Browsers read `\` like `/`
+  and drop tabs and line breaks from an address, so `/\evil.example` and `/<TAB>/evil.example` pointed at another host.
+- README: the template example sanitizes the texts, and the static caching caveat of the audience is spelled out.
+
+## 1.17.0 — 2026-10-18
+
+### Added
+
+- Content boxes: a small invitation (small line, headline, text, button, target) that a lesson, the end of an
+  article or a thank-you page shows. An entry of the collection `content_boxes`, created by
+  `php artisan offers:install-boxes` together with its blueprint (German when `app.locale` is German).
+  Deliberately not an offer: an offer needs a product and a price, a waiting list has neither.
+- `Offers::contentBox($idOrSlug, $viewer)` and `Offers::contentBoxes($ids, $viewer)` for neighbours (statamic-courses
+  uses them), `&#123;&#123; offers:box handle="…" }}` and `&#123;&#123; offers:boxes :ids="…" }}` for templates. A box that is
+  unpublished, has no button label, has no usable target (a path on the site or an https address) or names an
+  offer that cannot be bought right now is not shown; so is one the viewer is not meant to see.
+- Optional link to an offer (`offer` handle): the box uses its short link when it has no target of its own, counts a
+  view on the offer, and disappears while the offer cannot be bought.
+- Audience per box: `only_tags`, `not_tags` (LeadHub contact tags, compared as slugs) and `only_groups` (user groups).
+  `Contracts\BoxAudience` replaces the rule (a mark from a signed click link, a cookie). A restriction never opens
+  by itself: an anonymous visitor does not see a box limited to a tag.
+
+### Upgrading
+
+- No migration. Run `php artisan offers:install-boxes` once to get the collection; existing sites are not touched.
+
+## 1.16.0 — 2026-10-17
+
+### Changed
+
+- Settings: the addon now declares `settingsNavParent()` (`[section, name]` of its own Control Panel navigation entry). With statamic-brand-context 1.16 or newer its settings show as the sub-item "Einstellungen" under that entry; addons without a navigation of their own share one "Addon-Suite" page under Settings. Older brand-context versions ignore the method and keep the previous layout.
+
+### Upgrading
+
+- No migration, no new config key.
+
+## 1.15.0 — 2026-10-09
+
+### Added
+
+- `Basket::firstPaymentCent()`: the amount the first payment books, for the line "due today" on a checkout.
+  It mirrors what `Subscriptions::start()` and `Checkout::start()` charge: a paid trial period replaces the
+  price of the main line (and then the coupon does not apply, because the trial takes the payment's one
+  discount slot), otherwise the basket minus coupon, plus setup fee and ticked bumps. `netCent()` is
+  unchanged. Found in a staging test purchase: a subscription with a paid first month showed 65 EUR at the
+  checkout while 45 EUR was booked, and a 10 EUR coupon showed 37 EUR while 27 EUR was booked.
+
+## 1.14.1 — 2026-10-07
+
+### Changed
+
+- The *Button label* field says what it is for: buttons that pay nothing (offer cards, "continue to
+  checkout"). The button that places an order, upsell acceptance included, always reads "Zahlungspflichtig
+  bestellen" in `statamic-funnels` 1.19 and later (§ 312j Abs. 3 BGB). Help text only, no behaviour change.
+
 ## 1.14.0 — 2026-10-03
 
 ### Changed
