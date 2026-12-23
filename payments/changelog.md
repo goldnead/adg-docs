@@ -12,6 +12,16 @@ Release notes for `goldnead/statamic-payments`, as published with the package.
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## 1.36.1 — 2026-12-23
+
+### Fixed
+
+- Control Panel, subscriptions: the difference charged for a switch is listed among the payments of its subscription, also when the switch was finished by the sweep or released to the old product. Before, that money was not shown anywhere on the subscription.
+
+### Upgrading
+
+- No migration, no new config key.
+
 ## 1.36.0 — 2026-12-23
 
 ### Added

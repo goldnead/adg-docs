@@ -12,6 +12,18 @@ Release notes for `goldnead/statamic-preference-center`, as published with the p
 Cross-version upgrade notes for the whole suite are in
 [Upgrading](/guide/upgrading).
 
+## 1.8.2 — 2026-12-23
+
+### Fixed
+
+- `goldnead/statamic-notifications` 1.2 to 1.10.0 and `goldnead/statamic-leadhub` below 2.13.1 are refused. With older versions, members saw internal notification types (assigned leads, follow-ups, assigned tasks) on their preference page. Notifications 1.1 and older stay allowed, because 1.1 is the last release for PHP 8.2; sites on it still show those types until they move to PHP 8.3 and notifications 1.10.1.
+
+### Upgrading
+
+- With an older version of either addon installed, name them in the update, otherwise Composer stays on the old release: `composer update goldnead/statamic-preference-center goldnead/statamic-notifications goldnead/statamic-leadhub goldnead/statamic-marketing -W` (leave out the ones you do not have). A site that requires leadhub 1.x has to raise that to `^2.13.1` first.
+- `goldnead/statamic-marketing` brings leadhub with it, and up to 2.0.0 it only accepts leadhub 1.x. A site on such a version has to raise marketing to `^2.0.1` first.
+- Sites with neither notifications nor leadhub are not affected.
+
 ## 1.8.1 — 2026-11-25
 
 ### Fixed
@@ -25,6 +37,24 @@ Cross-version upgrade notes for the whole suite are in
 
 ### Upgrading
 
+- No migration, no new config key.
+
+## 1.8.0 — 2026-09-07
+
+### Added
+
+- **Settings on the shared brand settings page.** The package has no control panel of its own (four public addresses, nothing else), so every value an operator could only set in `.env` was unreachable from the CP: link lifetime, throttling, sender identity, audit trail. `goldnead/statamic-brand-context` now renders these as a section, registered through `SettingsRegistry` in the service provider. The field list lives in `Support/Settings`, and the matching permission is registered for the `preference-center` group. Three sources (notifications, sequences, suppression) are selectable there. `sources.marketing` is not offered, because `routes/web.php` reads it to decide whether the token route exists at all.
+- Marketplace thumbnail (600x600), rendered from the same `icon.svg` as the other sizes, for the Statamic listing.
+
+### Changed
+
+- `goldnead/statamic-brand-context` is now required at `^1.13` (was `^1.8`). Under 1.12, a second save of the same section silently dropped the override from the first.
+- The `developer-url` in `composer.json` now points to `https://adriangoldner.dev` (was `https://gldnr.studio`).
+- Lint: the `env()` rule in PHPStan now reads the config directories through its own parameter instead of a baseline entry that pinned a count (`18`, now 19 calls). The baseline entry is removed. Two Pint findings in `tests/Feature` are fixed, which had been aborting the lint job before PHPStan ran.
+
+### Upgrading
+
+- Requires `goldnead/statamic-brand-context` `^1.13`; run `composer update goldnead/statamic-brand-context`.
 - No migration, no new config key.
 
 ## 1.7.0 — 2026-08-25

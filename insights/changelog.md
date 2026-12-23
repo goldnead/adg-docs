@@ -14,6 +14,17 @@ Cross-version upgrade notes for the whole suite are in
 
 All notable changes to this addon are documented here.
 
+## 1.7.3 — 2026-12-23
+
+### Fixed
+
+- Subscriptions: "paused" counts the people who paused within the window and are still paused at its end, each once. Before, it counted every pause, including those of people who are paying again or have cancelled since.
+- Changes and shares are written as percentages in the reader's language on every page ("+692,3 %").
+
+### Upgrading
+
+- No migration, no new config key. The "paused" figure can be lower than before, also for past periods.
+
 ## 1.7.2 — 2026-12-22
 
 ### Fixed
