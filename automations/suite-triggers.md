@@ -193,11 +193,17 @@ nothing watches the clock.
 | Trigger | Handle | Needs |
 | --- | --- | --- |
 | Access Granted · Pending Confirmation · Renewed · Revoked · Expired | `entitlements.granted` · `entitlements.pending` · `entitlements.renewed` · `entitlements.revoked` · `entitlements.expired` | [Entitlements](/entitlements/) |
-| Booking Made · Rescheduled · Cancelled | `booking.made` · `booking.rescheduled` · `booking.cancelled` | [Booking](/booking/) |
+| Booking Requested · Made · Rescheduled · Cancelled | `booking.requested` · `booking.made` · `booking.rescheduled` · `booking.cancelled` | [Booking](/booking/); Booking Requested needs Automations 2.46 |
 | Invoice Issued · Credit Note Issued · Invoice Delivered | `invoices.issued` · `invoices.credit_note_issued` · `invoices.delivered` | [Invoices](/invoices/); Invoice Delivered needs Invoices 2.3 and Automations 2.21 |
 
 Invoice Delivered fires when an invoice was sent to the buyer. The address it went to is the
 subject of the run, so a follow-up mail reaches the same inbox.
+
+Booking Requested fires when a booking still awaits confirmation; Booking Made follows once it is
+confirmed. Since 2.46 every booking trigger also carries what was booked: `booking.event_type`,
+`booking.event_title`, `booking.price_cents` (`0` when free), `booking.currency` and the guest's
+answers by question handle. A checkbox answers `yes` or `no`, so use a condition `equals yes`; "is
+not empty" is true for `no` as well. For bookings that came in from a provider these fields are empty.
 
 ## The brand comes from the event
 
